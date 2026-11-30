@@ -76,8 +76,6 @@ def attach_sources(db, row):
             source = next((s for s in sources if (not (s.capture or {}).get('knowledge_id') or (s.capture or {}).get('source')=='manual_html') and s.google_html
                            and hashlib.sha256(s.google_html.encode('utf-8')).hexdigest()==entry['sha256']),None)
         if source is None:
-            if len(sources) >= 10:
-                continue
             html = entry['html']
             digest = hashlib.sha256(html.encode("utf-8")).hexdigest()
             if digest != entry["sha256"]:

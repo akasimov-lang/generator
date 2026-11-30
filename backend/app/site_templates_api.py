@@ -108,7 +108,7 @@ class CreateTemplateRequest(TemplateRequest):
             return "Онлайн казино"
         return value
 
-    source_drafts: list[SourceDraftRef] = Field(default_factory=list, max_length=10)
+    source_drafts: list[SourceDraftRef] = Field(default_factory=list)
 
 
 @router.post("", status_code=202)
@@ -147,7 +147,7 @@ def create_template(payload: CreateTemplateRequest, user: AuthUser, db: Session 
     if entries:
         seen = {item["url"] for item in entries if item["url"]}
         for url in payload.competitor_urls():
-            if url not in seen and len(entries) < 30:
+            if url not in seen:
                 entries.append({"url": url, "title": url, "position": len(entries) + 1, "origin": "manual"})
                 seen.add(url)
         row.document = {"research": {"sources": entries, "search_complete": not payload.collect_competitors}}
@@ -178,7 +178,7 @@ class SaveCompetitorsRequest(BaseModel):
     geo:str=Field(default='',max_length=2)
     language:str=Field(default='',max_length=40)
     ai_provider_id:str=Field(default='',max_length=36)
-    source_drafts:list[SourceDraftRef]=Field(min_length=1,max_length=10)
+    source_drafts:list[SourceDraftRef]=Field(min_length=1)
 
 
 @router.get('/knowledge/history')
@@ -314,7 +314,7 @@ async def read_source_document(request: Request, user: AuthUser, extension: str)
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data) > MAX_UPLOAD:
-            raise HTTPException(422, "Файл превышает 2 МБ. Выберите файл меньшего размера.")
+            raise HTTPException(422, "Файл превышает 10 МБ. Выберите файл меньшего размера.")
     try:
         html = await run_in_threadpool(extract_source_document, bytes(data), extension.lower())
     except ValueError as exc:
@@ -331,9 +331,6 @@ def list_source_drafts(user: AuthUser, db: Session = Depends(get_db)):
 @router.post("/source-drafts", status_code=201)
 def create_source_draft(payload: SourceDraft, user: AuthUser, db: Session = Depends(get_db)):
     lock_draft_owner(db, user)
-    ids = db.scalars(select(models.TemplateSourceDraft.id).where(models.TemplateSourceDraft.user_id == user["id"])).all()
-    if len(ids) >= 10:
-        raise HTTPException(422, "Можно добавить до 10 HTML конкурентов.")
     source = models.TemplateSourceDraft(user_id=user["id"], url="", google_html="", capture={})
     db.add(source); db.flush()
     return save_source(db, None, source, payload)
@@ -368,7 +365,7 @@ def editable_sources(row):
 
 def save_source(db, row, source, payload):
     if len(payload.html.encode("utf-8")) > MAX_HTML:
-        raise HTTPException(413, "HTML превышает 2 МБ")
+        raise HTTPException(413, "HTML превышает 10 МБ")
     url = payload.url.strip()
     if url:
         try:
@@ -409,8 +406,6 @@ def list_sources(template_id: str, user: AuthUser, db: Session = Depends(get_db)
 @router.post("/{template_id}/sources", status_code=201)
 def add_source(template_id: str, payload: SourceDraft, user: AuthUser, db: Session = Depends(get_db)):
     row = get_template(db, template_id); editable_sources(row)
-    sources = db.scalars(select(models.TemplateSource.id).where(models.TemplateSource.template_id == template_id)).all()
-    if len(sources) >= 10: raise HTTPException(422, "Можно добавить до 10 HTML конкурентов")
     source = models.TemplateSource(template_id=template_id, url="", capture={})
     db.add(source); db.flush()
     return save_source(db, row, source, payload)

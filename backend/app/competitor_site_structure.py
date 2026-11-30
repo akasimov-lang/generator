@@ -116,7 +116,7 @@ def execute(db,job):
     row=db.get(models.TemplateKnowledgeExample,job.payload['example_id'])
     if not row:raise ValueError('Пример конкурента не найден.')
     row.structure={**row.structure,'status':'running'};db.commit()
-    try:row.structure=asyncio.run(collect(row.html,row.url));db.commit()
+    try:row.structure={**row.structure,**asyncio.run(collect(row.html,row.url))};db.commit()
     except Exception as error:
         row.structure={**row.structure,'status':'failed','error':str(error)[:400]};db.commit();raise
     return {'example_id':row.id,'pages':len(row.structure['pages'])}

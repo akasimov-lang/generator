@@ -5,7 +5,7 @@ import tempfile
 import zipfile
 from xml.etree import ElementTree
 
-MAX_UPLOAD = 2_000_000
+MAX_UPLOAD = 10_000_000
 MAX_DOCUMENT_XML = 10_000_000
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -14,7 +14,7 @@ def extract_source_document(data: bytes, extension: str) -> str:
     if not data:
         raise ValueError("Файл пуст. Выберите HTML главной страницы.")
     if len(data) > MAX_UPLOAD:
-        raise ValueError("Файл превышает 2 МБ. Выберите файл меньшего размера.")
+        raise ValueError("Файл превышает 10 МБ. Выберите файл меньшего размера.")
     if extension == "docx":
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -57,5 +57,5 @@ def extract_source_document(data: bytes, extension: str) -> str:
     if not text.strip():
         raise ValueError("Документ пуст. Вставьте в него HTML главной страницы.")
     if len(text.encode("utf-8")) > MAX_UPLOAD:
-        raise ValueError("HTML превышает 2 МБ.")
+        raise ValueError("HTML превышает 10 МБ.")
     return text

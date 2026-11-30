@@ -39,14 +39,15 @@ def test_failed_old_tasks_are_imported_idempotently_and_brand_aliases_match(db):
     assert row.created_at==source.created_at and row.brand=='Pelican'
 
 
-def test_generic_old_html_without_url_is_shared_across_geo_and_never_parsed_without_domain(db):
+def test_generic_historical_html_keeps_its_template_geo_without_parsing_missing_domain(db):
     user,_,_=setup_template(db)
     old,source=previous(db,user,brand='Общие ключи')
     assert import_previous_sources(db)['counts']['imported']==1;db.commit()
-    assert listing(db,'Онлайн казино','CZ')['count']==listing(db,'Общие ключи','DE')['count']==1
+    assert listing(db,'Онлайн казино','PL')['count']==1
+    assert listing(db,'Онлайн казино','CZ')['count']==listing(db,'Общие ключи','DE')['count']==0
     assert not db.scalars(select(models.BackgroundJob)).all()
     row=db.scalar(select(models.TemplateKnowledgeExample))
-    assert row.geo=='*' and row.html==HTML
+    assert row.geo=='PL' and row.html==HTML
     # The upload in the original task remains an editable source, not an extra copy.
     attach_sources(db,old)
     assert len(db.scalars(select(models.TemplateSource).where(models.TemplateSource.template_id==old.id)).all())==1

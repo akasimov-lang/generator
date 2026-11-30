@@ -1,4 +1,4 @@
-"""Immutable competitor uploads, shared by brand/GEO; generic examples span all GEO."""
+"""Immutable competitor uploads, isolated by brand and GEO."""
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from html import escape
@@ -27,8 +27,10 @@ def scope(brand, geo):
         name = next((canonical for canonical, aliases in BRANDS.items()
                      if key in {brand_key(value) for value in [canonical, *aliases]}
                      or not brand_key(canonical).endswith('casino') and key == brand_key(canonical) + 'casino'), name)
-    country = '*' if is_general(brand) else (geo or '').strip().upper()
-    if country != '*' and not re.fullmatch('[A-Z]{2}', country): raise ValueError('Выберите GEO.')
+    country = (geo or '').strip().upper()
+    if is_general(brand) and not country: country = '*'  # Historical unscoped examples stay separate.
+    if not re.fullmatch('[A-Z]{2}', country) and not (is_general(brand) and country == '*'):
+        raise ValueError('Выберите GEO.')
     return name, 'general' if is_general(name) else brand_key(name), country
 
 
@@ -108,7 +110,8 @@ def listing(db, brand=None, geo=None):
 
 def save(db, brand, geo, content, url, filename, actor_id, *, commit=True, allow_missing_general_url=False):
     name, key, country = scope(brand,geo)
-    if not content.strip() or len(content.encode('utf-8')) > MAX_HTML: raise ValueError('Пример пуст или превышает 2 МБ.')
+    if country == '*': raise ValueError('Выберите GEO для нового примера.')
+    if not content.strip() or len(content.encode('utf-8')) > MAX_HTML: raise ValueError('Пример пуст или превышает 10 МБ.')
     html = content if re.search(r'<(?:html|body|head)\b',content,re.I) else '<html><body><p>'+escape(content).replace('\n','</p><p>')+'</p></body></html>'
     evidence = excerpt(html)
     url = url.strip()
@@ -126,7 +129,6 @@ def save(db, brand, geo, content, url, filename, actor_id, *, commit=True, allow
         existing = entries(db,name,country)
         duplicate = next((item for item in existing if item['sha256'] == digest),None)
         if duplicate: return {**duplicate,'duplicate':True}
-        if len(existing) >= 30: raise ValueError('Для одной связки можно сохранить до 30 примеров.')
         from app.competitor_site_structure import describe_home
         structure = describe_home(html,url) if key == 'general' and url else ({'status':'needs_url','pages':[]} if key=='general' else {})
         row = models.TemplateKnowledgeExample(brand=name,brand_key=key,geo=country,url=url,title=evidence['title'] or filename,
@@ -155,7 +157,6 @@ def remember_source(db, template, source):
         existing = entries(db,name,country)
         duplicate = next((entry for entry in existing if entry['sha256']==digest),None)
         if duplicate:return {'status':'duplicate','id':duplicate['id']}
-        if len(existing)>=30:return {'status':'full'}
         from app.competitor_site_structure import describe_home
         url = source.url or ''
         try:

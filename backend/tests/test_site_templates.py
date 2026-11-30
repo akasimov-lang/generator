@@ -570,7 +570,7 @@ def test_uploaded_template_brand(html, expected):
     assert suggested_brand(html) == expected
 
 
-def test_manual_source_limit_and_revision_safe_deletion(db):
+def test_manual_sources_beyond_ten_keep_revision_safe_deletion(db):
     app = FastAPI(); app.include_router(router); app.dependency_overrides[get_db] = lambda: db
     user = models.User(username='upload-owner', password_hash='')
     other = models.User(username='upload-other', password_hash='')
@@ -580,7 +580,7 @@ def test_manual_source_limit_and_revision_safe_deletion(db):
     client = TestClient(app)
     path = '/site-templates/source-drafts'
     rows = [client.post(path, json={'html': '<title>Mostbet</title>'}).json() for _ in range(10)]
-    assert client.post(path, json={'html': 'eleventh'}).status_code == 422
+    assert client.post(path, json={'html': 'eleventh'}).status_code == 201
     first = rows[0]
     assert first['suggested_brand'] == 'Mostbet'
     assert first['title'] == 'Mostbet' and first['created_at']
@@ -590,7 +590,7 @@ def test_manual_source_limit_and_revision_safe_deletion(db):
     assert client.delete(url + '?revision=1').status_code == 404
     actor['id'] = user.id
     assert client.delete(url + '?revision=1').status_code == 200
-    assert len(client.get(path).json()) == 9
+    assert len(client.get(path).json()) == 10
     assert client.post(path, json={'html': 'replacement'}).status_code == 201
 
 
@@ -663,7 +663,7 @@ def test_generated_svg_rejects_active_and_external_content(svg):
     with pytest.raises(ValueError):safe_svg(svg)
 
 
-def test_template_sources_allow_ten_and_reject_eleventh(db):
+def test_template_sources_and_request_accept_more_than_ten(db):
     app=FastAPI();app.include_router(router);app.dependency_overrides[get_db]=lambda:db
     user=models.User(username='ten-sources',password_hash='');db.add(user);db.flush()
     r=models.SiteTemplate(created_by_user_id=user.id,brand='Brand',geo='PL',language='pl',request_data={},status='awaiting_sources')
@@ -674,32 +674,34 @@ def test_template_sources_allow_ten_and_reject_eleventh(db):
         response=client.post(path,json={'url':f'https://competitor-{i}.test/','html':f'<title>Competitor {i}</title>'})
         assert response.status_code==201,response.text
     assert len(client.get(path).json())==10
-    assert client.post(path,json={'html':'eleventh'}).status_code==422
+    assert client.post(path,json={'html':'eleventh'}).status_code==201
+    assert len(client.get(path).json())==11
     from app.site_templates_api import CreateTemplateRequest
     from uuid import uuid4
     refs=[{'id':str(uuid4()),'revision':1} for i in range(10)]
     assert len(CreateTemplateRequest(geo='PL',ai_provider_id='test',source_drafts=refs).source_drafts)==10
-    with pytest.raises(ValueError):CreateTemplateRequest(geo='PL',ai_provider_id='test',source_drafts=refs+[{'id':str(uuid4()),'revision':1}])
+    assert len(CreateTemplateRequest(geo='PL',ai_provider_id='test',source_drafts=refs+[{'id':str(uuid4()),'revision':1}]).source_drafts)==11
 
 
-def test_automatic_knowledge_attachment_stops_at_ten(db,monkeypatch):
+def test_automatic_knowledge_attachment_preserves_all_thirty_one_sources_idempotently(db,monkeypatch):
     import hashlib
     from app import template_knowledge,template_knowledge_library
     user=models.User(username='knowledge-ten',password_hash='');db.add(user);db.flush()
     r=models.SiteTemplate(created_by_user_id=user.id,brand='Brand',geo='PL',language='pl',request_data={})
     db.add(r);db.flush()
     entries=[]
-    for i in range(12):
+    for i in range(31):
         html=f'<html><head><title>Competitor {i}</title></head><body><p>'+('Useful content for readers. '*30)+'</p></body></html>'
         entries.append({'id':str(i),'url':f'https://c-{i}.test/','html':html,'sha256':hashlib.sha256(html.encode()).hexdigest(),'brand':'Brand','geo':'PL','added_at':'2026-10-22','filename':f'{i}.html','title':f'Competitor {i}'})
     monkeypatch.setattr(template_knowledge_library,'entries',lambda *args,**kwargs:entries)
     template_knowledge.attach_sources(db,r)
     template_knowledge.attach_sources(db,r)
-    assert len(db.scalars(select(models.TemplateSource).where(models.TemplateSource.template_id==r.id)).all())==10
-    assert len(r.document['research']['sources'])==10
+    saved=db.scalars(select(models.TemplateSource).where(models.TemplateSource.template_id==r.id)).all()
+    assert len(saved)==31 and len(r.document['research']['sources'])==31
+    assert {source.google_html for source in saved}=={entry['html'] for entry in entries}
 
 
-def test_manual_url_limit_is_ten():
+def test_manual_url_list_is_not_limited_to_ten():
     args={'brand':'Brand','geo':'PL','ai_provider_id':'test'}
     assert len(templates.TemplateRequest(**args,competitors=' '.join(f'c{i}.test' for i in range(10))).competitor_urls())==10
-    with pytest.raises(ValueError):templates.TemplateRequest(**args,competitors=' '.join(f'c{i}.test' for i in range(11)))
+    assert len(templates.TemplateRequest(**args,competitors=' '.join(f'c{i}.test' for i in range(31))).competitor_urls())==31

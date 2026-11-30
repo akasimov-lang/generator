@@ -118,7 +118,6 @@ export function TemplateGenerator({ api, projects = [] }: { api: Api; projects?:
     event.preventDefault();
     if (sourcesSaving) { setError("Дождитесь сохранения HTML конкурентов."); return; }
     if (creationMode === "html" && !sourceDrafts.some(source => source.hasHtml)) { setError("Добавьте HTML хотя бы одной страницы конкурента."); return; }
-    if (sourceDrafts.length > 10) { setError("Оставьте не более десяти HTML конкурентов."); return; }
     if (!form.geo || !form.language) { setError("Выберите ГЕО и язык."); return; }
     setBusy(true); setError("");
     try {
@@ -148,7 +147,7 @@ export function TemplateGenerator({ api, projects = [] }: { api: Api; projects?:
       </div><span className={`tg-status tg-${item.status}`}>{busyStatus(item.status) && <Loader2 size={14} className="tg-spin" />}{statusLabels[item.status] || item.status}</span><ChevronRight size={18} /></button>)}</div>;
   }
   const brandOptions=templateBrandOptions(projects,knowledgeScopes,form.geo);
-  const knowledgeCount=knowledgeScopes.filter(s=>isGeneralBrand(form.brand)?isGeneralBrand(s.brand):s.geo===form.geo&&s.brand.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'')===form.brand.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'')).reduce((sum,s)=>sum+s.count,0);
+  const knowledgeCount=knowledgeScopes.filter(s=>s.geo===form.geo&&(isGeneralBrand(form.brand)?isGeneralBrand(s.brand):s.brand.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'')===form.brand.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,''))).reduce((sum,s)=>sum+s.count,0);
   return <div className="tg">
     {error && <div className="tg-alert" role="alert"><AlertCircle size={18} />{error}<button type="button" onClick={() => setError("")} aria-label="Закрыть ошибку">×</button></div>}
     {message && <p role="status" className="tg-note">{message}</p>}
@@ -171,7 +170,7 @@ export function TemplateGenerator({ api, projects = [] }: { api: Api; projects?:
         </div>
       </div>
       <div className="tg-create-layout"><form className="tg-card" onSubmit={create}>
-        <h2>{creationMode === "html" ? "Сохранить HTML конкурентов" : "Новый шаблон"}</h2><p>{creationMode === "html" ? "Выберите ГЕО и бренд, добавьте до десяти страниц конкурентов — главных или внутренних. Кнопка сохранит HTML в базу конкурентов. Генерацию шаблона можно запустить отдельно позже." : "Укажите бренд, ГЕО и настройки поиска конкурентов для генерации шаблона."}</p>
+        <h2>{creationMode === "html" ? "Сохранить HTML конкурентов" : "Новый шаблон"}</h2><p>{creationMode === "html" ? "Выберите ГЕО и бренд, добавьте страницы конкурентов без ограничения количества — главных или внутренних. Кнопка сохранит HTML в базу конкурентов. Генерацию шаблона можно запустить отдельно позже." : "Укажите бренд, ГЕО и настройки поиска конкурентов для генерации шаблона."}</p>
         <p className="tg-help">База знаний: {knowledgeCount} примеров подключатся автоматически.</p>
         <p className="tg-help">Для сайтов с общими ключами — «Онлайн казино». Бренд определяется по первому HTML; можно указать вручную.</p>
         {creationMode === "standard" && <details className="tg-options" key={creationMode} open><summary>Настройки генерации</summary>
@@ -179,11 +178,11 @@ export function TemplateGenerator({ api, projects = [] }: { api: Api; projects?:
         {gemini.length === 0 && <p className="tg-help">Сначала подключите Gemini в <a href="/ai-providers">API Providers</a>.</p>}
         {creationMode === "standard" && <><label className="tg-check"><input type="checkbox" checked={form.collect_competitors} onChange={e => setForm({ ...form, collect_competitors: e.target.checked })} /><span><strong>Искать конкурентов в Google</strong><small>До 10 страниц по каждому запросу через DataForSEO. Можно отключить и указать конкурентов вручную.</small></span></label>
         <label>Ключевые запросы <span className="tg-muted">(необязательно)</span><textarea rows={3} maxLength={1500} placeholder="Например: бренд обзор, бренд бонусы" value={form.keywords} onChange={e => setForm({ ...form, keywords: e.target.value })} /><small>До 5 запросов: каждый с новой строки или через запятую. Без запросов ищем по названию бренда. Используются при включённом поиске Google.</small></label>
-        <label>Конкуренты <span className="tg-muted">(необязательно)</span><textarea rows={3} maxLength={10000} placeholder="example.com, https://example.org/review/" value={form.competitors} onChange={e => setForm({ ...form, competitors: e.target.value })} /><small>До 20 адресов: с новой строки, через запятую или пробел. Эти страницы будут изучены даже при выключенном поиске Google. Всего анализируем до 30 страниц, ручной список — в приоритете.</small></label></>}
+        <label>Конкуренты <span className="tg-muted">(необязательно)</span><textarea rows={3} placeholder="example.com, https://example.org/review/" value={form.competitors} onChange={e => setForm({ ...form, competitors: e.target.value })} /><small>Адреса с новой строки, через запятую или пробел. Ручной список и прикреплённые HTML сохраняются полностью; поиск Google имеет отдельный лимит.</small></label></>}
         <label>Сайт бренда для экранов смартфонов <span className="tg-muted">(необязательно)</span><input value={form.brand_url} maxLength={2000} placeholder="https://brand.com" onChange={e => setForm({ ...form, brand_url: e.target.value })} /><small>Снимем до трёх фрагментов мобильной страницы и найдём логотип. Используем одну из 15 рамок смартфонов. Укажите сайт нужного бренда и региона.</small><small><a href="/phone-frames/index.html" target="_blank" rel="noopener noreferrer">Посмотреть 15 рамок</a> · <a href="/phone-frames.zip" download>Скачать заготовки SVG</a></small></label>
         <fieldset className="tg-scope"><legend>С чем сравнивать уникальность</legend><label><input type="radio" name="scope" checked={form.uniqueness_scope === "brand_geo"} onChange={() => setForm({ ...form, uniqueness_scope: "brand_geo" })} /><span>Этот бренд + ГЕО<small>Рекомендуется для обычной генерации</small></span></label><label><input type="radio" name="scope" checked={form.uniqueness_scope === "global"} onChange={() => setForm({ ...form, uniqueness_scope: "global" })} /><span>Все шаблоны<small>Сравнение со всей историей генератора</small></span></label></fieldset>
         <label>Проверенные сведения о бренде<textarea rows={5} maxLength={20000} placeholder="Особенности, условия, подтверждённые контакты и другие факты, которые нужно учесть." value={form.facts} onChange={e => setForm({ ...form, facts: e.target.value })} /></label></details>}
-        <button className="button primary tg-submit" disabled={busy || sourcesSaving || !form.brand.trim() || (creationMode === "standard" && !form.ai_provider_id) || !form.geo || !form.language || sourceDrafts.length > 10 || (creationMode === "html" && !sourceDrafts.some(source => source.hasHtml))}>{busy ? <Loader2 size={18} className="tg-spin" /> : <Sparkles size={18} />}{busy ? creationMode === "html" ? "Сохраняем конкурентов…" : "Создаём задачу…" : sourcesSaving ? "Сохраняем HTML конкурентов…" : creationMode === "standard" ? "Этап 1 — собрать конкурентов" : "Сохранить конкурентов"}</button>
+        <button className="button primary tg-submit" disabled={busy || sourcesSaving || !form.brand.trim() || (creationMode === "standard" && !form.ai_provider_id) || !form.geo || !form.language || (creationMode === "html" && !sourceDrafts.some(source => source.hasHtml))}>{busy ? <Loader2 size={18} className="tg-spin" /> : <Sparkles size={18} />}{busy ? creationMode === "html" ? "Сохраняем конкурентов…" : "Создаём задачу…" : sourcesSaving ? "Сохраняем HTML конкурентов…" : creationMode === "standard" ? "Этап 1 — собрать конкурентов" : "Сохранить конкурентов"}</button>
       </form><aside className="tg-create-aside"><TemplateSources api={api} pending={busy} onChanged={draftChanged} onBusy={setSourcesSaving} onDraftSources={draftsSaved} />
       </aside></div>
     </>}

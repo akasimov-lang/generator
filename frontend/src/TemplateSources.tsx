@@ -53,8 +53,8 @@ export function TemplateSources({ templateId, api, pending, onChanged, onBusy, o
     window.addEventListener("message", extensionSaved);
     return () => { live = false; clearInterval(timer); window.removeEventListener("message", extensionSaved); };
   }, [api, endpoint, templateId, pending, onChanged, onBusy, onDraftSources, reload]);
-  return <section className="tg-card tg-source-editor"><div className="tg-source-title"><h3>Страницы конкурентов <small>{rows.length} / 10</small></h3></div>
-    <p>Добавьте до десяти главных или внутренних страниц: загрузите файл HTML, TXT, DOC или DOCX или вставьте код. Каждый конкурент сохраняется отдельно и автоматически.</p>
+  return <section className="tg-card tg-source-editor"><div className="tg-source-title"><h3>Страницы конкурентов <small>{rows.length}</small></h3></div>
+    <p>Добавьте главные или внутренние страницы без ограничения количества: загрузите файл HTML, TXT, DOC или DOCX или вставьте код. Каждый конкурент сохраняется отдельно и автоматически.</p>
     {pending && <p className="tg-help">Сейчас выполняется задача. Поля станут доступны для изменений после завершения этапа.</p>}
     {error && <p role="alert">{error}<button type="button" className="button secondary" onClick={() => setReload(value => value + 1)}>Повторить загрузку</button></p>}{loading && <p>Загрузка источников…</p>}
     {rows.map((row, index) => <SourceEditor key={row.key} initial={row} number={index + 1} templateId={templateId} api={api} endpoint={endpoint} disabled={pending || loading} onChanged={onChanged} rowKey={row.key} onDirty={trackDirty} onSaved={reportSaved} onRemoved={() => {
@@ -62,7 +62,7 @@ export function TemplateSources({ templateId, api, pending, onChanged, onBusy, o
       onDraftSources?.(rowKeys.current.flatMap(key => { const ref = references.current.get(key); return ref ? [ref] : []; })); onBusy(dirtyKeys.current.size > 0);
       setRows(current => current.filter(item => item.key !== row.key)); onChanged();
     }} />)}
-    <div className="tg-source-footer"><button type="button" className="button secondary" disabled={pending || loading || rows.length >= 10} onClick={() => setRows(current => current.length >= 10 ? current : [...current, { ...blank(), key: crypto.randomUUID() }])}><Plus size={16} />Добавить конкурента</button></div>
+    <div className="tg-source-footer"><button type="button" className="button secondary" disabled={pending || loading} onClick={() => setRows(current => [...current, { ...blank(), key: crypto.randomUUID() }])}><Plus size={16} />Добавить конкурента</button></div>
   </section>;
 }
 
@@ -123,7 +123,7 @@ function SourceEditor({ initial, number, templateId, api, endpoint, disabled, on
     if (!file) return;
     setError("");
     if (!/\.(html?|txt|docx?)$/i.test(file.name)) { setError("Выберите файл HTML, HTM, TXT, DOC или DOCX."); return; }
-    if (file.size > 2_000_000) { setError("HTML превышает 2 МБ. Выберите файл меньшего размера."); return; }
+    if (file.size > 10_000_000) { setError("HTML превышает 10 МБ. Выберите файл меньшего размера."); return; }
     setReading(true); onDirty(rowKey, true);
     try {
       const extension = file.name.split(".").pop()?.toLowerCase();
@@ -133,7 +133,7 @@ function SourceEditor({ initial, number, templateId, api, endpoint, disabled, on
           })).html
         : await file.text();
       if (!html.trim()) throw new Error("Файл пуст. Выберите HTML страницы конкурента.");
-      if (new TextEncoder().encode(html).length > 2_000_000) throw new Error("HTML превышает 2 МБ.");
+      if (new TextEncoder().encode(html).length > 10_000_000) throw new Error("HTML превышает 10 МБ.");
       change({ ...latest.current, html }); setFilename(file.name);
     } catch (e) { setError(e instanceof Error ? e.message : "Не удалось прочитать файл"); onDirty(rowKey, dirty.current); }
     finally { setReading(false); if (fileInput.current) fileInput.current.value = ""; }
@@ -166,7 +166,7 @@ function SourceEditor({ initial, number, templateId, api, endpoint, disabled, on
     {saved.id && saved.html.trim() && <button type="button" className="tg-source-summary" aria-expanded={expanded} aria-label={`Конкурент ${number}: ${identity.url}`} onClick={() => setExpanded(value => !value)}><span><strong>{identity.url}</strong><small>{identity.title}</small></span><time>{added && !Number.isNaN(added.getTime()) ? added.toLocaleString("ru-RU") : "Дата не указана"}</time><ChevronDown size={17} /></button>}
     <div hidden={!expanded && !error}><div className="tg-heading"><h4>HTML конкурента {number}</h4><small role="status">{reading ? "Читаем файл…" : status}</small><button type="button" className="button secondary" aria-label={`Удалить конкурента ${number}`} disabled={disabled || reading || removing} onClick={() => void remove()}><Trash2 size={16} /></button></div>
     <div className="tg-upload"><input ref={fileInput} type="file" accept=".html,.htm,.txt,.doc,.docx,text/html,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label={`Загрузить HTML конкурента ${number}`} disabled={disabled || reading || removing} onChange={e => void upload(e.target.files?.[0])} />
-      <button type="button" className="button secondary" disabled={disabled || reading || removing} onClick={() => fileInput.current?.click()}><Upload size={17} />Загрузить файл</button><small>{filename || "HTML, HTM, TXT, DOC, DOCX · до 2 МБ"}</small></div>
+      <button type="button" className="button secondary" disabled={disabled || reading || removing} onClick={() => fileInput.current?.click()}><Upload size={17} />Загрузить файл</button><small>{filename || "HTML, HTM, TXT, DOC, DOCX · до 10 МБ"}</small></div>
     <a className="tg-google-test" href={`https://search.google.com/test/rich-results?hl=ru${draft.url.trim() ? `&url=${encodeURIComponent(draft.url.trim())}` : ""}`} target="_blank" rel="noopener noreferrer" aria-label={`Проверить в Google — конкурент ${number} (новая вкладка)`}>
       <span className="tg-google-logo"><img src="/service-logos/google.png" alt="Google" width="92" height="30" /></span>
       <span><strong>Проверить в Google</strong><small>Расширенные результаты</small></span><ExternalLink size={18} aria-hidden="true" />

@@ -19,14 +19,14 @@ export function TemplateKnowledgeLibrary({api,projects,onScopesChanged,onSaved}:
   const parsing=data.sources.some(s=>["queued","running"].includes(s.structure?.status||""));
   React.useEffect(()=>{if(!parsing)return;const timer=setInterval(()=>void load(),4000);return()=>clearInterval(timer);},[parsing,load]);
   async function upload(event:React.FormEvent){
-    event.preventDefault();if(!brand||(!general&&!geo)||busy)return;
+    event.preventDefault();if(!brand||!geo||busy)return;
     setBusy(true);setError("");setMessage("");const failures:string[]=[];let saved=0,duplicates=0;
     const uploads=[...files.map(file=>({name:file.name,file})),...(html.trim()?[{name:"Вставленный пример.txt",file:null}]:[])];
     for(const item of uploads){try{
-      if(item.file&&(!/\.(html?|txt|docx?)$/i.test(item.name)||item.file.size>2_000_000))throw new Error("Выберите HTML, TXT, DOC или DOCX до 2 МБ.");
+      if(item.file&&(!/\.(html?|txt|docx?)$/i.test(item.name)||item.file.size>10_000_000))throw new Error("Выберите HTML, TXT, DOC или DOCX до 10 МБ.");
       const ext=item.name.split('.').pop()?.toLowerCase();
       const content=!item.file?html:ext==='doc'||ext==='docx'?(await api<{html:string}>(`/site-templates/source-document?extension=${ext}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:item.file})).html:await item.file.text();
-      const next=await api<Library&{source:{duplicate:boolean}}>('/site-templates/knowledge',{method:'POST',body:JSON.stringify({brand,geo:general?'':geo,html:content,url,filename:item.name})});
+      const next=await api<Library&{source:{duplicate:boolean}}>('/site-templates/knowledge',{method:'POST',body:JSON.stringify({brand,geo,html:content,url,filename:item.name})});
       setData(next);onScopesChanged(next.scopes);if(next.source.duplicate)duplicates++;else saved++;
     }catch(e){failures.push(`${item.name}: ${e instanceof Error?e.message:'Не удалось загрузить.'}`);}}
     if(!failures.length){setFiles([]);setHtml("");if(input.current)input.current.value="";}
@@ -35,12 +35,12 @@ export function TemplateKnowledgeLibrary({api,projects,onScopesChanged,onSaved}:
   }
   return <section className="tg-card tg-knowledge" aria-label="База знаний конкурентов"><div className="tg-knowledge-heading"><div><h3>Примеры конкурентов</h3><p>Сохраняйте примеры для следующих шаблонов. Они подключаются автоматически.</p></div><span className="tg-knowledge-count" role="status" aria-live="polite">{brand?loading?"Обновляем…":`В базе: ${data.count}`:"Выберите бренд"}</span></div>
     <form onSubmit={event=>void upload(event)}><fieldset disabled={busy}><div className="tg-knowledge-fields">
-      {general?<div className="tg-knowledge-all-geo"><strong>Все GEO</strong><small>Общая база для общих ключей</small></div>:<TemplateCombobox label="ГЕО базы знаний" value={geo} options={TEMPLATE_GEOS} onChange={value=>{setGeo(value);setBrand("");setMessage("");}}/>}
+      <TemplateCombobox label="ГЕО базы знаний" value={geo} options={TEMPLATE_GEOS} onChange={value=>{setGeo(value);setMessage("");}}/>
       <TemplateCombobox label="Бренд базы знаний" value={brand} options={options} allowCustom placeholder="Выберите бренд" onChange={value=>{setBrand(value);setMessage("");}}/>
-      <label>URL главной страницы{general?" *":""}<input type="url" aria-label="URL примера конкурента" required={general} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://example.com/"/></label>
-    </div><div className="tg-knowledge-upload"><label className="button secondary"><Upload size={15}/>{general?"Загрузить главную":"Выбрать примеры"}<input ref={input} type="file" aria-label="Файлы примеров конкурентов" accept=".html,.htm,.txt,.doc,.docx" multiple={!general} onChange={e=>setFiles(Array.from(e.target.files||[]))}/></label><small>{files.length?files.map(f=>f.name).join(', '):'HTML, TXT, DOC, DOCX · до 2 МБ на пример'}</small><button type="submit" className="button primary" disabled={busy||!brand||(!files.length&&!html.trim())}>{busy&&<Loader2 size={15} className="tg-spin"/>}{busy?"Загружаем…":"Сохранить в базу знаний"}</button></div>
+      <label>URL страницы конкурента{general?" *":""}<input type="url" aria-label="URL примера конкурента" required={general} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://example.com/"/></label>
+    </div><div className="tg-knowledge-upload"><label className="button secondary"><Upload size={15}/>Выбрать примеры<input ref={input} type="file" aria-label="Файлы примеров конкурентов" accept=".html,.htm,.txt,.doc,.docx" multiple={!general} onChange={e=>setFiles(Array.from(e.target.files||[]))}/></label><small>{files.length?files.map(f=>f.name).join(', '):'HTML, TXT, DOC, DOCX · до 10 МБ на пример'}</small><button type="submit" className="button primary" disabled={busy||!brand||(!files.length&&!html.trim())}>{busy&&<Loader2 size={15} className="tg-spin"/>}{busy?"Загружаем…":"Сохранить в базу знаний"}</button></div>
     <details className="tg-knowledge-paste"><summary>Вставить HTML или текст</summary><textarea aria-label="Текст примера конкурента" rows={4} value={html} onChange={e=>setHtml(e.target.value)} placeholder="Главная страница конкурента…"/></details>
-    {general&&<p className="tg-help">Загрузите только главную страницу и укажите её домен. Внутренние страницы и структуру сайта парсер соберёт автоматически.</p>}
+    {general&&<p className="tg-help">Загружайте главные или внутренние страницы. Примеры общих ключей хранятся отдельно для выбранного GEO; количество конкурентов не ограничено.</p>}
     </fieldset></form>{message&&<p role="status">{message}</p>}{error&&<p role="alert" className="tg-knowledge-error">{error}</p>}
     {!!data.sources.length&&<details className="tg-knowledge-examples"><summary>Загруженные примеры · {data.count}</summary>{data.sources.map(source=><article key={source.id}><strong>{source.title||source.filename}</strong><small>{source.filename} {source.url&&<a href={source.url} target="_blank" rel="noopener noreferrer">{source.url}</a>}</small>{source.structure?.status&&<span>{source.structure.status==='completed'?`Структура: ${source.structure.pages?.length||0} страниц`:source.structure.status==='failed'?'Не удалось собрать структуру':'Собираем структуру…'}</span>}{source.structure?.error&&<small>{source.structure.error}</small>}{!!source.structure?.pages?.length&&<details><summary>Структура сайта</summary><ul>{source.structure.pages.map(page=><li key={page.url}><a href={page.url} target="_blank" rel="noopener noreferrer">{page.path}</a> · {page.title||'Без заголовка'}{page.status==='unavailable'&&' · Недоступна'}</li>)}</ul></details>}</article>)}</details>}
   </section>;

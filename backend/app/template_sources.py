@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 
-MAX_HTML = 2_000_000
+MAX_HTML = 10_000_000
 
 
 class BrowserProfile(BaseModel):
@@ -112,7 +112,7 @@ async def capture_google(url, profile):
 def excerpt(html):
     from app.services import CompetitorHTMLExtractor
     if not html or len(html.encode("utf-8")) > MAX_HTML:
-        raise ValueError("HTML пуст или превышает 2 МБ. Сохраните полный HTML страницы меньшего размера.")
+        raise ValueError("HTML пуст или превышает 10 МБ. Сохраните полный HTML страницы меньшего размера.")
     if not re.search(r"<(?:html|body|head)\b", html, re.I):
         raise ValueError("Нужен HTML страницы, а не ссылка или текст отчёта Google.")
     class ReadableHTML(CompetitorHTMLExtractor):
@@ -182,7 +182,7 @@ async def capture_page(url, profile):
                         if len(body) <= MAX_HTML:
                             raw = body.decode("utf-8", errors="replace")
                         else:
-                            meta["error"] = "Исходный HTML превышает 2 МБ"
+                            meta["error"] = "Исходный HTML превышает 10 МБ"
             page.on("response", lambda response: tasks.append(asyncio.create_task(response_html(response))))
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=25000)
@@ -192,7 +192,7 @@ async def capture_page(url, profile):
             if host(page.url) == host(url):
                 rendered = await page.content()
                 if len(rendered.encode("utf-8")) > MAX_HTML:
-                    rendered = ""; meta["error"] = "Отрисованный HTML превышает 2 МБ"
+                    rendered = ""; meta["error"] = "Отрисованный HTML превышает 10 МБ"
             meta["final_url"] = page.url
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)

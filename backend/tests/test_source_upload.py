@@ -23,7 +23,7 @@ class SourceUploadTests(unittest.TestCase):
         self.assertEqual(extract_source_document(data, "docx"), '<html>Привет & мир</html>\nnext\tline\nend')
 
     def test_invalid_upload(self):
-        for data, extension in [(b"", "docx"), (b"broken", "docx"), (b"broken", "doc"), (b"x" * 2_000_001, "docx")]:
+        for data, extension in [(b"", "docx"), (b"broken", "docx"), (b"broken", "doc"), (b"x" * 10_000_001, "docx")]:
             with self.subTest(extension=extension, size=len(data)), self.assertRaises(ValueError):
                 extract_source_document(data, extension)
 

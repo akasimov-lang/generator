@@ -39,7 +39,7 @@ class TemplateRequest(StrictModel):
     collect_competitors: bool = True
     keyword: str = Field(default="", max_length=250)  # Saved requests from earlier versions.
     keywords: str = Field(default="", max_length=1500)
-    competitors: str = Field(default="", max_length=10000)
+    competitors: str = Field(default="")
     brand_url: str = Field(default="", max_length=2000)
     browser_profile: BrowserProfile = Field(default_factory=BrowserProfile)
 
@@ -73,8 +73,6 @@ class TemplateRequest(StrictModel):
             url = parts._replace(fragment="").geturl().rstrip("/")
             if url not in urls:
                 urls.append(url)
-        if len(urls) > 10:
-            raise ValueError("Укажите не более 10 конкурентов")
         return urls
 
 
@@ -260,8 +258,7 @@ async def research_competitors(db, row, request, provider):
                 if key not in seen and len(items) < 10:
                     seen.add(key)
                     items.append({**item, "origin": "search", "query": term})
-    # Existing snapshots are preserved; only new collections are capped.
-    items = items[:max(10, len(stored_report.get("sources") or []))]
+    # Preserve every manual and saved source; only automatic SERP discovery is bounded.
     if not items:
         raise ValueError("Поиск не вернул конкурентов. Уточните запрос или отключите сбор выдачи.")
     sources, blocked = [], False

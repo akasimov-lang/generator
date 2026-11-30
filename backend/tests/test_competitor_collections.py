@@ -60,7 +60,8 @@ def test_generic_html_without_domain_is_preserved_without_starting_parser(db):
     result=api.post('/site-templates/knowledge/save-drafts',json={'brand':'Общие ключи','geo':'PL','language':'pl',
         'source_drafts':[{'id':row.id,'revision':2}]})
     assert result.status_code==201,result.text
-    assert listing(db,'Общие ключи','CZ')['count']==1
+    assert listing(db,'Общие ключи','PL')['count']==1
+    assert listing(db,'Общие ключи','CZ')['count']==0
     assert db.scalar(select(models.TemplateKnowledgeExample)).structure['status']=='needs_url'
     assert not db.scalars(select(models.BackgroundJob)).all()
 
@@ -99,3 +100,19 @@ def test_list_separates_actual_generated_html_and_reports_saved_source_title(db)
     assert next(item for item in response if item['id']==row.id)['has_html']
     assert competitor_identity(HTML)['domain']=='competitor.test'
     assert competitor_identity('<title>Only a title</title>', 'javascript:alert(1)')=={'title':'Only a title','url':'','domain':''}
+
+
+def test_more_than_ten_drafts_are_saved_atomically_as_one_collection(db):
+    user,_,_=setup_template(db);api=client(db,user)
+    drafts=[draft(db,user,HTML.replace('bonus guide',f'bonus guide {index}')) for index in range(12)]
+    response=api.post('/site-templates/knowledge/save-drafts',json={
+        'brand':'Общие ключи','geo':'CZ','language':'cs',
+        'source_drafts':[{'id':row.id,'revision':2} for row in drafts]})
+    assert response.status_code==201,response.text
+    assert response.json()['saved']==12
+    collection=response.json()['collection']
+    saved=db.scalars(select(models.TemplateSource).where(models.TemplateSource.template_id==collection['id'])).all()
+    assert len(saved)==12 and {row.google_html for row in saved}=={row.google_html for row in drafts}
+    assert listing(db,'Общие ключи','CZ')['count']==12
+    assert listing(db,'Общие ключи','PL')['count']==0
+    assert not db.scalars(select(models.TemplateSourceDraft)).all()
