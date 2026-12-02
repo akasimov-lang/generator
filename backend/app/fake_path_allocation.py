@@ -1,4 +1,4 @@
-"""Unique reglue paths within a brand/GEO, including in-flight assignments."""
+"""Prefer unique generated paths; manual reuse remains available with a notice."""
 from contextlib import nullcontext
 from types import SimpleNamespace
 from sqlalchemy import select
@@ -75,5 +75,30 @@ def next_path(db, site, state, cfg, plans=()):
 
 
 def require_available(db, site, path, plans=()):
-    if path and normalize_fake_path(path).casefold() in occupied(db, site, plans):
-        raise FakePathConflict(f'Внутряк {path} уже используется или зарезервирован в другой сетке этого бренда и GEO.')
+    # A matching path in another network never blocks saving or reglue.
+    if path:
+        normalize_fake_path(path)
+
+
+def duplicate_paths(db, site):
+    """Return project links for a compact, non-blocking reuse notice."""
+    from app.auto_reglue import ACTIVE
+    # Polling only needs path fields, not every project's large cached document.
+    fields = ['fake_main_current', 'fake_main_settings', 'fake_main_history', 'fake_main_paths']
+    rows = db.execute(select(models.Site.id, models.Site.name, models.Site.brand, models.Site.cache_geo,
+        *(models.Site.network_state[key] for key in fields)).where(models.Site.is_active.is_(True), models.Site.id != site.id))
+    peers, used = {}, {}
+    for id_, name, brand, geo, *values in rows:
+        peer = SimpleNamespace(brand=brand, cache_geo=geo, name=name)
+        if group(peer) != group(site):
+            continue
+        peers[id_] = peer
+        used[id_] = paths({key: value for key, value in zip(fields, values) if value is not None})
+    if not peers:
+        return []
+    for run in db.scalars(select(models.AutoReglueRun).where(models.AutoReglueRun.site_id.in_(peers), models.AutoReglueRun.status.in_(ACTIVE))):
+        used[run.site_id].update(paths({'fake_main_current': run.plan.get('create_fake_main_path') or run.plan.get('fake_main_path')}))
+    for op in db.scalars(select(models.NetworkOperation).where(models.NetworkOperation.site_id.in_(peers),
+            models.NetworkOperation.action.in_(['create_fake_main', 'select_fake_main']), models.NetworkOperation.status.in_(['pending', 'unknown']))):
+        used[op.site_id].update(paths(op.request_payload or {}))
+    return [{'path': path, 'project': peers[id_].name} for id_, values in used.items() for path in sorted(values)]

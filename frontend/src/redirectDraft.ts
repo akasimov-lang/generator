@@ -1,6 +1,31 @@
+import type {NetworkEditItem} from './networkEditQueue';
 export type DraftRedirect={url:string;value:string};
 export type RedirectDraftRow=DraftRedirect & {id:string;original:string;removed?:boolean;expected: {rows:DraftRedirect[]}};
 export type RedirectDraftDocument={version:1;rows:RedirectDraftRow[];saved_at:string};
+/** Webdev removes the final slash in settings; paths, query and case stay significant. */
+export function redirectAddressKey(value:unknown):string|null {
+  try {const raw=String(value||'').trim().replace(/^https?:\/\//i,'').replace(/^\/+/,''),u=new URL('https://'+raw);
+    if(u.username||u.password||u.port)return null;
+    return u.hostname.toLowerCase().replace(/\.$/,'')+(u.pathname==='/'?'':u.pathname.replace(/\/$/,''))+u.search+u.hash;
+  }catch{return null;}
+}
+export function sameRedirectAddress(a:unknown,b:unknown){const key=redirectAddressKey(a);return key!==null&&key===redirectAddressKey(b);}
+
+/** Rebase untouched rows, and acknowledge desired rows already confirmed by Webdev. */
+export function reconcileConfirmedRedirectDraft(rows:RedirectDraftRow[],live:DraftRedirect[]):RedirectDraftRow[] {
+  const pruned=pruneConfirmedRedirectDeletes(rows,live);
+  const next=pruned.map(row=>{
+    if(row.removed)return row;
+    const matches=live.filter(r=>sameRedirectAddress(r.url,row.url));
+    const untouched=row.url===row.original&&row.expected.rows.length===1&&row.value===row.expected.rows[0].value;
+    if(matches.length!==1||(!sameRedirectAddress(matches[0].value,row.value)&&!untouched))return row;
+    if(row.original&&!sameRedirectAddress(row.original,row.url)&&live.some(r=>sameRedirectAddress(r.url,row.original)))return row;
+    const actual=matches[0];
+    if(row.original===actual.url&&row.value===actual.value&&JSON.stringify(row.expected.rows)===JSON.stringify([actual]))return row;
+    return {...row,original:actual.url,url:actual.url,value:actual.value,expected:{rows:[{...actual}]}};
+  });
+  return next.length===rows.length&&next.every((r,i)=>r===rows[i])?rows:next;
+}
 export const redirectDraftKey=(scope:string,owner:string)=>`redirect-draft:v1:${encodeURIComponent(owner)}:${scope}`;
 export function readRedirectDraft(raw:string|null):RedirectDraftDocument|null {
   try {const value=JSON.parse(raw||'null');if(value?.version!==1||!Array.isArray(value.rows)||value.rows.length>1000||typeof value.saved_at!=='string')return null;
@@ -32,4 +57,24 @@ export function pruneConfirmedRedirectDeletes(rows:RedirectDraftRow[],live:Draft
 
 export function settledRedirectDeleteFailures<T extends {status:string;request:{action:string;redirect_delete?:unknown;redirect_original_source?:unknown;redirect_source?:unknown}}>(items:T[],live:DraftRedirect[]):T[] {
   return items.filter(item=>{if(item.status!=='failed'||item.request.action!=='domain_redirect'||item.request.redirect_delete!==true)return false;const source=String(item.request.redirect_original_source||item.request.redirect_source||'');return pruneConfirmedRedirectDeletes([{id:'receipt',url:source,value:'',original:source,removed:true,expected:{rows:[]}}],live).length===0;});
+}
+
+/** Old receipts remain in history, but only unresolved current edits are errors. */
+export function unresolvedRedirectFailures(items:NetworkEditItem[],live:DraftRedirect[]):NetworkEditItem[] {
+  const raw=(value:unknown)=>String(value||'').trim().replace(/^\/+/, '').replace(/^https?:\/\//i,'').replace(/^\/+/, '');
+  const source=(value:unknown)=>{try{const u=new URL('https://'+raw(value));if(u.username||u.password||u.port||!['','/'].includes(u.pathname)||u.search||u.hash)return String(value||'');return u.hostname.toLowerCase().replace(/\.$/,'');}catch{return String(value||'');}};
+  const address=redirectAddressKey;
+  const key=(item:NetworkEditItem)=>item.request.action==='domain_redirect'?source(item.request.redirect_original_source||item.request.redirect_source):item.request.action;
+  const latest=new Map<string,NetworkEditItem>();
+  for(const item of items){if(!['domain_redirect','domain_redirects_main'].includes(item.request.action))continue;const previous=latest.get(key(item));if(!previous||(item.created_at||'')>(previous.created_at||''))latest.set(key(item),item);}
+  return [...latest.values()].filter(item=>{
+    if(item.status!=='failed')return false;
+    if(item.message?.startsWith('REDIRECT_TARGET_HTTP:'))return true;
+    if(item.request.action!=='domain_redirect')return true;
+    const from=source(item.request.redirect_source),original=source(item.request.redirect_original_source);
+    if(item.request.redirect_delete)return !original||live.some(row=>source(row.url)===original);
+    if(original&&original!==from&&live.some(row=>source(row.url)===original))return true;
+    const rows=live.filter(row=>source(row.url)===from),target=address(item.request.redirect_target);
+    return !target||rows.length!==1||address(rows[0].value)!==target;
+  });
 }

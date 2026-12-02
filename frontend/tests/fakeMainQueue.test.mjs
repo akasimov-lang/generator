@@ -8,7 +8,7 @@ const queued=(id,path,action='delete')=>({id,path,action,status:'queued',message
 test('request lost before server acceptance retries automatically with the same id',async()=>{
  const posts=[];
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return snapshot();
+  if(options?.method!=='POST')return snapshot();
   const body=JSON.parse(options.body);posts.push(body);
   if(posts.length===1)throw Error('server restarting');
   return snapshot([queued(body.request_id,body.path,'create')]);
@@ -22,7 +22,7 @@ test('request lost before server acceptance retries automatically with the same 
 test('failed queue reads do not retry; repeated failures back off',async()=>{
  let now=100,readsFail=true,posts=0;
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options){if(readsFail)throw Error('unavailable');return snapshot();}
+  if(options?.method!=='POST'){if(readsFail)throw Error('unavailable');return snapshot();}
   posts++;throw Error('unavailable');
  },()=>now);
  queue.enqueue('create','new');await settle();
@@ -41,7 +41,7 @@ test('polling continues during another field save without restoring stale networ
 test('validation rejection is terminal and is not retried automatically',async()=>{
  let posts=0;
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return snapshot();
+  if(options?.method!=='POST')return snapshot();
   posts++;throw Object.assign(Error('invalid path'),{statusCode:422});
  });
  queue.enqueue('create','new');await settle();await queue.refresh();
@@ -65,7 +65,7 @@ test('ten rapid clicks are accepted without waiting for remote deletion; elevent
 test('create first click enqueues even while a deletion is waiting for Webdev',async()=>{
  const items=[queued('old','/old/')],calls=[];
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return snapshot(items);
+  if(options?.method!=='POST')return snapshot(items);
   const body=JSON.parse(options.body);calls.push(body);items.push(queued(body.request_id,body.path,body.action));return snapshot(items);
  });
  await queue.refresh();assert.equal(queue.enqueue('create','resources'),true);await settle();
@@ -76,7 +76,7 @@ test('create first click enqueues even while a deletion is waiting for Webdev',a
 test('lost enqueue response is reconciled by polling without sending a second operation',async()=>{
  const items=[];let posts=0;
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return snapshot(items);
+  if(options?.method!=='POST')return snapshot(items);
   posts++;const body=JSON.parse(options.body);items.push(queued(body.request_id,body.path));throw Error('timeout');
  });
  queue.enqueue('delete','/old/');await settle();assert.equal(queue.items[0].status,'unconfirmed');
@@ -97,7 +97,7 @@ test('retry preserves request id after uncertain enqueue and cannot duplicate qu
 test('stale polling response cannot discard a just-enqueued path',async()=>{
  let resolveRead;
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return new Promise(resolve=>{resolveRead=resolve;});
+  if(options?.method!=='POST')return new Promise(resolve=>{resolveRead=resolve;});
   const body=JSON.parse(options.body);return snapshot([queued(body.request_id,body.path)]);
  });
  const reading=queue.refresh();queue.enqueue('delete','/old/');await settle();resolveRead(snapshot());await reading;
@@ -107,7 +107,7 @@ test('stale polling response cannot discard a just-enqueued path',async()=>{
 test('other field loading does not block enqueue and its stale network snapshot is discarded',async()=>{
  let unblock;let posts=0;
  const queue=new FakeMainQueue('site',async(path,options)=>{
-  if(!options)return snapshot();
+  if(options?.method!=='POST')return snapshot();
   posts++;const body=JSON.parse(options.body);await new Promise(resolve=>{unblock=resolve;});
   return {...snapshot([queued(body.request_id,body.path,'create')]),network:{revision:'stale'}};
  });
@@ -169,4 +169,25 @@ test('existing fake page selection uses durable queue',async()=>{
   return snapshot([queued(body.request_id,body.path,body.action)]);
  });
  queue.enqueue('select','/existing/');await settle();assert.equal(action,'select');
+});
+
+test('a hung poll expires and a later read observes the completed server job',async()=>{
+ let reads=0,signal;
+ const done={...queued('receipt','/existing/','create'),status:'completed'};
+ const queue=new FakeMainQueue('site',async(path,options)=>{reads++;signal=options?.signal;if(reads===1)return new Promise(()=>{});return snapshot([done]);},Date.now,5);
+ queue.server=snapshot([queued('receipt','/existing/','create')]);
+ const read=queue.refresh();await new Promise(resolve=>setTimeout(resolve,15));await read;
+ assert.equal(signal.aborted,true);assert.equal(queue.count,1);
+ await queue.refresh();assert.equal(queue.count,0);assert.equal(queue.items[0].status,'completed');
+});
+
+test('a hung enqueue recovers its terminal receipt without another creation request',async()=>{
+ let posts=0,submitted;
+ const queue=new FakeMainQueue('site',async(path,options)=>{
+  if(options?.method==='POST'){posts++;submitted=JSON.parse(options.body);return new Promise(()=>{});}
+  return snapshot([{...queued(submitted.request_id,submitted.path,'create'),status:'failed',message:'Existing real page'}]);
+ },Date.now,5);
+ queue.enqueue('create','/branze/');await new Promise(resolve=>setTimeout(resolve,15));
+ assert.equal(queue.items[0].status,'unconfirmed');await queue.refresh();
+ assert.equal(posts,1);assert.equal(queue.count,0);assert.equal(queue.items[0].status,'failed');
 });

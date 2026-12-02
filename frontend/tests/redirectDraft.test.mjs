@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readRedirectDraft,recoveryDraft,redirectDraftKey,removeDraftConnection,pruneConfirmedRedirectDeletes,settledRedirectDeleteFailures} from '../src/redirectDraft.ts';
+import {readRedirectDraft,recoveryDraft,redirectDraftKey,removeDraftConnection,pruneConfirmedRedirectDeletes,settledRedirectDeleteFailures,unresolvedRedirectFailures,reconcileConfirmedRedirectDraft,sameRedirectAddress} from '../src/redirectDraft.ts';
 const baseline={url:'drop.test',value:'old.test'};
 const row={id:'one',original:'drop.test',url:'drop.test',value:'new.test',expected:{rows:[baseline]}};
 test('draft round trip keeps edited target and concurrency precondition separately',()=>{const restored=readRedirectDraft(JSON.stringify({version:1,rows:[row],saved_at:'2026-11-25T12:00:00Z'}));assert.equal(restored.rows[0].value,'new.test');assert.deepEqual(restored.rows[0].expected.rows,[baseline]);});
@@ -27,3 +27,29 @@ test('a deliberately edited row is preserved when its original disappeared',()=>
 
 test('obsolete failed deletion receipts can be hidden after confirmed absence',()=>{const item={id:'gone',status:'failed',request:{action:'domain_redirect',redirect_delete:true,redirect_original_source:'drop.test'}};assert.deepEqual(settledRedirectDeleteFailures([item],[]),[item]);assert.deepEqual(settledRedirectDeleteFailures([item],[baseline]),[]);});
 test('unconfirmed requests and failed additions never get dismissed as completed deletes',()=>{const failedAdd={status:'failed',request:{action:'domain_redirect',redirect_source:'drop.test'}},pendingDelete={status:'unconfirmed',request:{action:'domain_redirect',redirect_delete:true,redirect_source:'drop.test'}};assert.deepEqual(settledRedirectDeleteFailures([failedAdd,pendingDelete],[]),[]);});
+
+const failed=(id,target,at='2026-12-02T09:00:00Z')=>({id,status:'failed',created_at:at,message:'conflict',request:{action:'domain_redirect',revision:'old',expected:{rows:[]},redirect_source:'drop.test',redirect_target:target}});
+test('only the latest request for the same source can remain an unresolved error',()=>{const old=failed('old','wrong.test'),newer={...failed('new','main.test','2026-12-02T10:00:00Z'),status:'completed'};assert.deepEqual(unresolvedRedirectFailures([old,newer],[]),[]);});
+test('an externally saved matching destination resolves a previous failure',()=>{assert.deepEqual(unresolvedRedirectFailures([failed('old','https://MAIN.test/')],[{url:'drop.test',value:'main.test'}]),[]);});
+test('a different destination path is still a real unresolved conflict',()=>{const item=failed('old','main.test/Offer/');assert.deepEqual(unresolvedRedirectFailures([item],[{url:'drop.test',value:'main.test/offer/'}]),[item]);});
+test('an unrelated successful edit cannot conceal a genuine conflict',()=>{const item=failed('old','wrong.test'),other={...failed('new','main.test'),status:'completed',request:{...failed('new','main.test').request,redirect_source:'other.test'}};assert.deepEqual(unresolvedRedirectFailures([other,item],[{url:'drop.test',value:'main.test'}]),[item]);});
+
+test('already saved restored drafts acknowledge the Webdev slash normalization without resubmitting',()=>{
+ const draft={...row,original:'',url:'drop.test',value:'main.test/branze/',expected:{rows:[]}};
+ const live=[{url:'drop.test',value:'main.test/branze'}];const next=reconcileConfirmedRedirectDraft([draft],live);
+ assert.equal(next[0].original,'drop.test');assert.deepEqual(next[0].expected.rows,live);assert.equal(next[0].value,'main.test/branze');
+});
+test('reconciliation preserves a real unsent edit when the live destination differs',()=>{
+ const rows=[row];assert.equal(reconcileConfirmedRedirectDraft(rows,[{url:'drop.test',value:'external.test'}]),rows);
+});
+test('untouched rows adopt concurrent live changes instead of reverting them',()=>{
+ const draft={...row,value:'old.test'};const next=reconcileConfirmedRedirectDraft([draft],[{url:'drop.test',value:'external.test'}]);
+ assert.equal(next[0].value,'external.test');assert.deepEqual(next[0].expected.rows,[{url:'drop.test',value:'external.test'}]);
+});
+test('slash comparison preserves distinct path case, query and repeated slash',()=>{
+ assert(sameRedirectAddress('main.test/a/','main.test/a'));assert(!sameRedirectAddress('main.test/A/','main.test/a'));assert(!sameRedirectAddress('main.test/a/?x=1','main.test/a?x=2'));assert(!sameRedirectAddress('main.test/a//','main.test/a'));
+});
+test('a verified HTTP destination problem remains visible even when settings match',()=>{
+ const item={...failed('bad','main.test/a/'),message:'REDIRECT_TARGET_HTTP: HTTP 301'};
+ assert.deepEqual(unresolvedRedirectFailures([item],[{url:'drop.test',value:'main.test/a'}]),[item]);
+});

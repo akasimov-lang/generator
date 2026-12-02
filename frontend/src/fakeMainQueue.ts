@@ -21,7 +21,21 @@ export class FakeMainQueue<T> {
   private siteId: string;
   private api: Api;
   private now: () => number;
-  constructor(siteId: string, api: Api, now = Date.now) { this.siteId = siteId; this.api = api; this.now = now; }
+  private requestTimeoutMs: number;
+  constructor(siteId: string, api: Api, now = Date.now, requestTimeoutMs = 10000) { this.siteId = siteId; this.api = api; this.now = now; this.requestTimeoutMs = requestTimeoutMs; }
+  private async request<R>(path: string, options?: RequestInit): Promise<R> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.api<R>(path, { ...options, signal: controller.signal }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => { reject(new Error("Сервер не ответил вовремя. Проверяем состояние очереди.")); controller.abort(); }, this.requestTimeoutMs);
+          (timer as unknown as { unref?: () => void }).unref?.();
+        }),
+      ]);
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+  }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   private emit() { for (const listener of this.listeners) listener(); }
   get items() { return [...this.pending.values(), ...this.server.items.filter(item => !this.pending.has(item.id))]; }
@@ -40,7 +54,7 @@ export class FakeMainQueue<T> {
     if (this.reading || this.sending) return;
     this.reading = true; const epoch = this.epoch;
     try {
-      const snapshot = await this.api<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue`);
+      const snapshot = await this.request<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue`);
       if (epoch === this.epoch && !this.sending) {
         this.error = ""; this.accept(snapshot);
         // A request interrupted before the server received it has no receipt
@@ -74,7 +88,7 @@ export class FakeMainQueue<T> {
     this.pending.set(id, { ...item, status: "cancelling", message: "Удаляем отправку…" });
     this.epoch++; this.error = ""; this.emit();
     try {
-      const snapshot = await this.api<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue/cancel`, {
+      const snapshot = await this.request<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue/cancel`, {
         method: "POST", body: JSON.stringify({ request_id: id, action: item.action, path: item.path }),
       });
       const result = snapshot.items.find(item => item.id === id);
@@ -95,7 +109,7 @@ export class FakeMainQueue<T> {
         if (!item) continue;
         const epoch = this.epoch;
         try {
-          const snapshot = await this.api<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue`, {
+          const snapshot = await this.request<FakeQueueSnapshot<T>>(`/sites/${this.siteId}/network/fake-main-queue`, {
             method: "POST", body: JSON.stringify({ request_id: id, action: item.action, path: item.path }),
           });
           this.pending.delete(id); this.accept(epoch === this.epoch ? snapshot : { ...snapshot, network: null });

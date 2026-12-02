@@ -217,7 +217,8 @@ def operation_matches(operation, state):
         return (state['canon'] == payload['expected_canon'] and state.get('redirects_verified', state.get('has_domain_redirects'))
                 and state.get('domain_redirects') == payload['redirects'])
     if operation.action in {"domain_redirect", "domain_redirects_main"}:
-        return (state.get("redirects_verified", state.get("has_domain_redirects")) and state.get("domain_redirects") == payload["redirects"]
+        from app.redirect_comparison import same_rows
+        return (state.get("redirects_verified", state.get("has_domain_redirects")) and same_rows(state.get("domain_redirects"), payload["redirects"])
                 and (operation.action != "domain_redirects_main" or state["canon"] == payload["expected_canon"]))
     if operation.action in {"create_fake_main", "select_fake_main"}:
         return (all(state.get("fake_main_settings", {}).get(key) == value for key, value in payload["alternate"].items())
@@ -333,11 +334,13 @@ def operation_history(db, site):
 
 
 def result(db, site, state):
+    from app.fake_path_allocation import duplicate_paths
     from app.network_stock_warning import notice
     from app.ahrefs_metrics import network_metrics
     from app.domain_transfer_policy import banned_domains
     from app.reglue_journal import latest_for_site, recent_for_site
     return {
+        "fake_path_duplicates": duplicate_paths(db, site),
         "domain_metrics": network_metrics(db, site, state),
         "stock_warning": notice(db, site, state),
         "added_to_system_at": site.added_to_system_at,
@@ -621,9 +624,6 @@ def change_network(db, site, payload, username, *, auto_run_id=None):
             path = "/projects/update-value"
             if not payload.delete_fake_main and payload.fake_main_path and (payload.activate_fake_main or payload.action == 'select_fake_main'):
                 require_available(db, site, payload.fake_main_path)
-            if payload.action == 'create_fake_main' and payload.activate_fake_main:
-                if normalize_fake_path(payload.fake_main_path) in state.get('fake_main_history', []):
-                    raise ValueError('Путь новой фейковой страницы уже использован. Подготовьте новый план.')
             if payload.delete_fake_main:
                 if payload.action != "select_fake_main" or payload.enable_dynamic_routes is not None:
                     raise ValueError("Удаление страницы нельзя совмещать с созданием или переключением динамических страниц.")

@@ -23,7 +23,7 @@ export class NetworkEditQueue<T> {
   private dismissing = new Set<string>();
   private dismissedIds = new Set<string>();
   private outbox: string[] = [];
-  private siteId: string;
+  readonly siteId: string;
   private api: Api;
   private requestTimeoutMs: number;
   constructor(siteId: string, api: Api, requestTimeoutMs = 20000) { this.siteId = siteId; this.api = api; this.requestTimeoutMs = requestTimeoutMs; }
@@ -134,4 +134,4 @@ export class NetworkEditQueue<T> {
   }
 }
 
-export type NetworkEditQueueView = Pick<NetworkEditQueue<unknown>, "items" | "latest" | "busy" | "retry" | "dismiss">;
+export type NetworkEditQueueView = Pick<NetworkEditQueue<unknown>, "items" | "latest" | "busy" | "retry" | "dismiss" | "siteId">;

@@ -31,8 +31,32 @@ test('page redirects use the same table layout and trash controls with exact pat
   assert.doesNotMatch(html,/redirectPageRow|Подготовьте все строки/);
 });
 test('a failed Webdev receipt remains an error in the domain header after reload',()=>{
-  const item={id:'failed-edit',status:'failed',message:'Webdev не подтвердил изменение',request:{action:'domain_redirect',revision:'one',expected:{rows:[]},redirect_source:'old.test',redirect_target:'main.test'}};
+  const item={id:'failed-edit',status:'failed',message:'Webdev не подтвердил изменение',request:{action:'domain_redirect',revision:'one',expected:{rows:[]},redirect_source:'old.test',redirect_target:'other.test'}};
   const html=renderToStaticMarkup(React.createElement(RedirectWorkspace,{...base,redirects:[{url:'old.test',value:'main.test'}],domains:['old.test','main.test'],onRetargetMain:async()=>true,queue:{items:[item],latest:()=>item}}));
   assert.match(html,/networkRedirectsHeading.*redirectSectionSaveStatus error/);
   assert.doesNotMatch(html,/redirectSectionSaveStatus saved/);
+});
+test('a fulfilled old failure does not mark the current redirect table as erroneous',()=>{
+  const item={id:'old-failure',status:'failed',message:'Редактируемое значение изменилось',request:{action:'domain_redirect',revision:'old',expected:{rows:[]},redirect_source:'old.test',redirect_target:'main.test'}};
+  const html=renderToStaticMarkup(React.createElement(RedirectWorkspace,{...base,redirects:[{url:'old.test',value:'main.test'}],domains:['old.test','main.test'],onRetargetMain:async()=>true,queue:{items:[item],latest:()=>item}}));
+  assert.match(html,/redirectSectionSaveStatus saved/);assert.doesNotMatch(html,/Редактируемое значение изменилось|networkEditStatus error/);
+});
+test('a later successful deletion supersedes the earlier failed addition in the table header',()=>{
+  const failed={id:'old',created_at:'2026-11-23T09:00:00Z',status:'failed',message:'Старый конфликт',request:{action:'domain_redirect',revision:'old',expected:{rows:[]},redirect_source:'old.test',redirect_target:'main.test'}};
+  const success={...failed,id:'new',created_at:'2026-12-02T09:00:00Z',status:'completed',request:{...failed.request,redirect_delete:true,redirect_original_source:'old.test'}};
+  const html=renderToStaticMarkup(React.createElement(RedirectWorkspace,{...base,redirects:[],domains:['old.test','main.test'],onRetargetMain:async()=>true,queue:{items:[success,failed],latest:()=>success}}));
+  assert.match(html,/redirectSectionSaveStatus saved/);assert.doesNotMatch(html,/Старый конфликт|redirectSectionSaveStatus error/);
+});
+
+test('redirect errors use a compact journal link instead of inline details',()=>{
+ const item={id:'bad',status:'failed',message:'PRIVATE_REDIRECT_FAILURE',request:{action:'domain_redirect',redirect_source:'old.test',redirect_target:'other.test'}};
+ const html=renderToStaticMarkup(React.createElement(RedirectWorkspace,{...base,redirects:[{url:'old.test',value:'main.test'}],domains:['old.test','main.test'],queue:{items:[item],latest:()=>item}}));
+ assert.doesNotMatch(html,/PRIVATE_REDIRECT_FAILURE/);assert.match(html,/href="\/project-logs\/main.test\/"/);assert.match(html,/>!<\/a>/);
+});
+test('restored already applied rows leave the submit button disabled',()=>{
+ globalThis.localStorage={getItem:()=>JSON.stringify({version:1,saved_at:'2026-12-02',rows:[{id:'one',original:'',url:'old.test',value:'main.test/branze/',expected:{rows:[]}}]})};
+ try{
+ const html=renderToStaticMarkup(React.createElement(RedirectWorkspace,{...base,redirects:[{url:'old.test',value:'main.test/branze'}],domains:['old.test','main.test']}));
+ assert.match(html,/redirectSubmitButton" disabled=""/);assert.doesNotMatch(html,/Отправить изменения \(1\)/);
+ }finally{delete globalThis.localStorage;}
 });

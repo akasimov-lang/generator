@@ -180,3 +180,22 @@ def test_archived_generation_errors_remain_in_history_without_active_badge(setup
     db.commit()
     data = client.get(f'/sites/{site.id}/notifications').json()
     assert data['active_count'] == 0 and data['total'] == 2
+
+
+def test_already_applied_redirect_queue_failure_is_history_but_real_conflict_is_active(setup):
+    db,site,_,client=setup
+    site.network_state={'has_domain_redirects':True,'domain_redirects':[{'url':'old.test','value':'main.test/branze'}]}
+    db.add(models.BackgroundJob(id=str(uuid4()),kind='network_edit_queue',status='failed',payload={'site_id':site.id,'request':{'action':'domain_redirect','redirect_source':'old.test','redirect_target':'main.test/branze/'}},error='Old duplicate conflict'))
+    db.add(models.BackgroundJob(id=str(uuid4()),kind='network_edit_queue',status='failed',payload={'site_id':site.id,'request':{'action':'domain_redirect','redirect_source':'other.test','redirect_target':'main.test/other/'}},error='Real conflict'))
+    db.commit();feed=client.get(f'/sites/{site.id}/notifications').json()
+    assert feed['active_count']==1
+    assert next(n for n in feed['items'] if n['message']=='Old duplicate conflict')['active'] is False
+    assert next(n for n in feed['items'] if n['message']=='Real conflict')['active'] is True
+
+
+def test_retired_path_reuse_failure_remains_in_history_without_active_error(setup):
+    db,site,_,client=setup
+    db.add(models.BackgroundJob(id=str(uuid4()),kind='network_edit_queue',status='failed',payload={'site_id':site.id,'request':{'action':'reglue'}},error='Внутряк /home.html уже используется или зарезервирован в другой сетке этого бренда и GEO.'))
+    db.commit();feed=client.get(f'/sites/{site.id}/notifications').json()
+    assert feed['total']==1 and feed['active_count']==0
+    assert feed['items'][0]['message'].startswith('Внутряк /home.html')

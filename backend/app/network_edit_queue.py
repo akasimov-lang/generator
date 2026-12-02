@@ -45,6 +45,29 @@ def fingerprint(state, request):
                      for r in g['redirects'] if r['url'] == source]}
 
 
+def redirect_already_applied(state, request, types=None):
+    """Confirm an achieved result without rewriting it or weakening real conflicts."""
+    if request.action != 'domain_redirect':
+        return False
+    from app.domain_redirects import redirect_address, verified_redirects
+    from app.network_state import domain_name
+    rows = verified_redirects(state)
+    source = redirect_address(request.redirect_source, source=True)
+    original = redirect_address(request.redirect_original_source, source=True) if request.redirect_original_source else ''
+    if request.redirect_delete:
+        return bool(original) and not any(domain_name(row['url']) == original for row in rows)
+    target = redirect_address(request.redirect_target)
+    if source == domain_name(target):
+        return False
+    from app.redirect_eligibility import require_non_amp
+    require_non_amp(state, types, source, target)
+    if original and original != source and any(domain_name(row['url']) == original for row in rows):
+        return False
+    matching = [row for row in rows if domain_name(row['url']) == source]
+    from app.redirect_comparison import address_key
+    return len(matching) == 1 and address_key(matching[0]['value']) == address_key(target)
+
+
 def item(job):
     return {'id': job.id, 'request': job.payload['request'],
         'status': job.status if job.status in TERMINAL else (job.result or {}).get('phase', 'queued'),
@@ -133,6 +156,10 @@ def execute_step(db, job_id):
             receipt = db.get(models.NetworkOperation, job.id)
             if not receipt:
                 request = Request.model_validate(job.payload['request'])
+                if redirect_already_applied(state, request, site.domain_types):
+                    from app.redirect_comparison import verify_normalized_target
+                    verify_normalized_target(job.payload['request'], state)
+                    return finish(db, job, 'completed', 'Редирект уже соответствует запросу. Подтверждено чтением Webdev.')
                 if request.action == 'reserve':
                     from app.network_state import domain_name
                     target = domain_name(request.domain)
@@ -145,6 +172,8 @@ def execute_step(db, job_id):
                 network.change_network(db, site, change, job.payload['actor'])
                 receipt = db.get(models.NetworkOperation, job.id)
             if receipt and receipt.status == 'confirmed':
+                from app.redirect_comparison import verify_normalized_target
+                verify_normalized_target(job.payload['request'], site.network_state or {})
                 return finish(db, job, 'completed', 'Сохранено')
             if receipt and receipt.status == 'failed':
                 return finish(db, job, 'failed', receipt.message or 'Не удалось сохранить изменение.')

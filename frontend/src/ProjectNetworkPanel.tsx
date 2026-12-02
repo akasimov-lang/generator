@@ -1,4 +1,5 @@
 import {NetworkDomainCopy} from "./NetworkDomainCopy";
+import {FakePathNotice,obsoleteFakePathConflict,type FakePathUse} from './FakePathNotice';
 import {metricForDomain,metricCount,metricTitle,type DomainMetricsMap} from "./domainMetrics";
 import {host,redirectDomainTypes} from "./redirectScheme";
 import { createPortal } from "react-dom";
@@ -54,7 +55,7 @@ type Network = {
   domain_removed_at?: Record<string, string>;
   domain_membership_history?: { domain: string; added_at: string | null; removed_at: string | null }[];
   history_overrides?: Record<string, Record<string, boolean>>;
-  fake_main_settings?: {redirectFakeMainsToCurrent?: boolean}; fake_main_paths?: string[]; fake_main_current?: string; fake_main_enabled?: boolean;
+  fake_main_settings?: {redirectFakeMainsToCurrent?: boolean}; fake_main_paths?: string[]; fake_main_current?: string; fake_main_enabled?: boolean; fake_path_duplicates?:FakePathUse[];
   amp?: string; prev_amp?: string; amp_domains?: string[];
   domain_classification?: Record<string, DomainClassification>;
   domain_types?: Record<string, "drop" | "newreg" | "amp">;
@@ -598,14 +599,14 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
   const topControls = data && (<div className="networkTopControls">
         {mode === "network" && networkView === "amp" ? <p>Текущий AMP: <strong>{data.amp || "не задан"}</strong> · Предыдущий AMP: <strong>{data.prev_amp || "не задан"}</strong></p> : <div className="networkMainReserveRow">
           <div className="networkCurrentDomains"><span>Текущий Main: <strong>{data.canon || "не задан"}</strong></span><span>Текущий резерв: <strong>{data.reserve && data.reserve !== data.canon ? data.reserve : "не выбран"}</strong></span><span>Фейковый внутряк: <strong>{data.fake_main_current || "не выбран"}</strong></span></div>
-          <fieldset className="networkReserveField networkReserveInline" disabled={editQueue.busy("reserve")}><TemplateCombobox label="Резервный домен" value={reserve} placeholder="Выберите резерв" onChange={value => { if (!editQueue.busy("reserve")) setReserve(value); }} options={[{ value: "", label: "Выберите резерв" }, ...data.domains.filter(domain => !ampDomains.has(domain) && domain !== data.canon).map(domain => ({ value: domain, label: domain }))]} /></fieldset>
+          <FakePathNotice path={data.fake_main_current||''} uses={data.fake_path_duplicates}/><fieldset className="networkReserveField networkReserveInline" disabled={editQueue.busy("reserve")}><TemplateCombobox label="Резервный домен" value={reserve} placeholder="Выберите резерв" onChange={value => { if (!editQueue.busy("reserve")) setReserve(value); }} options={[{ value: "", label: "Выберите резерв" }, ...data.domains.filter(domain => !ampDomains.has(domain) && domain !== data.canon).map(domain => ({ value: domain, label: domain }))]} /></fieldset>
           <div className="networkReserveSave">
             <button type="button" className="button secondary compact" disabled={editQueue.busy("reserve") || !reserveValid || reserve === data.reserve} onClick={() => enqueueEdit("reserve", {domain: reserve})}>Сохранить резерв</button>
             <QueueSaveIndicator items={editQueue.items.filter(item => item.request.action === "reserve")} label="Резерв" showText={false} />
             <div className="networkButtonCaption"><NetworkEditStatus item={editQueue.latest("reserve")} retry={id => editQueue.retry(id)} /></div>
           </div>
           <div className="networkReserveSave networkReglueSave"><button type="button" className="button primary compact networkReglueButton" disabled={!!reglueBlockedReason} title={reglueBlockedReason || (dirty?"Сохранить разметку и запустить переклей на резерв":"Ручной переклей на резервный домен")} onClick={() => void startReglue()}>Переклей</button>
-            <QueueSaveIndicator items={editQueue.items.filter(item => item.request.action === "reglue")} label="Переклей" />
+            <QueueSaveIndicator items={editQueue.items.filter(item => item.request.action === "reglue"&&!(item.status==='failed'&&obsoleteFakePathConflict(item.message)))} label="Переклей" />
             <div className="networkButtonCaption"><NetworkEditStatus item={editQueue.latest("reglue")} retry={id => editQueue.retry(id)} />
             {!editQueue.latest("reglue") && reglueBlockedReason && <small className="networkEditStatus" title={reglueBlockedReason}>{reglueBlockedReason}</small>}</div>
           </div>
@@ -734,6 +735,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
           </div>} paths={data.fake_main_paths||[]} current={data.fake_main_current||""} canon={data.canon} enabled={!!data.fake_main_settings?.redirectFakeMainsToCurrent} disabled={disabled} available={!!data.has_page_redirects} groups={data.page_redirects||[]} onToggle={enabled=>mutate("select_fake_main",undefined,draft,{redirect_fake_mains:enabled})} onSave={async edit=>enqueueEdit("page_redirect",edit)}/>
           <div className="networkFakeForms"><div>
             <label className="networkFakePath">Путь фейковой главной<input aria-label="Путь фейковой главной" aria-describedby="fake-main-save-hint" value={fakeMainInput} onChange={e => setFakeMainInput(e.target.value)} onKeyDown={saveFakeMainOnEnter} onBlur={event => saveFakeMain(event.currentTarget.value)} placeholder="/events, /events/ или /index.php" /></label>
+            <FakePathNotice path={normalizedFakePath(fakeMainInput)} uses={data.fake_path_duplicates}/>
             <small id="fake-main-save-hint" className="muted">Клик вне поля или Enter — создать и назначить.</small>
           </div></div>
           {!!data.fake_main_paths?.length ? <div className="networkFakeColumns">{Array.from({length: Math.ceil(data.fake_main_paths.length / 3)}, (_, column) => <ul className="networkFakePages" key={column}>{data.fake_main_paths!.slice(column * 3, column * 3 + 3).map(path => {

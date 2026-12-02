@@ -13,6 +13,10 @@ def safe_text(value):
     return re.sub(r'(?i)((?:api[_-]?key|access[_-]?token|password|authorization|secret|token)["\']?\s*[=:]\s*["\']?)[^\s&"\'<>]+', r'\1[скрыто]', text)
 
 
+def obsolete_path_conflict(message):
+    return bool(re.search(r'Внутряк .*уже используется или зарезервирован в другой сетке этого бренда и GEO\.', str(message or '')))
+
+
 def collect(db, site):
     entries = []
     def add(source, id, status, message, at, *, active=False, code='', context='', severity=None):
@@ -44,6 +48,8 @@ def collect(db, site):
                 pass
         if payload.get('parent_id') or payload.get('fake_main_parent_id'):
             active = False  # The parent operation already represents the same issue.
+        if obsolete_path_conflict(row.message):
+            active = False
         add('network', row.id, row.status, row.message, row.created_at, active=active,
             code=f'HTTP_{row.response_status}' if row.response_status and row.response_status >= 400 else row.action.upper(),
             context=f'{row.action} · {row.initiator}')
@@ -152,10 +158,27 @@ def collect(db, site):
         job.payload['content_id'].as_string().in_(item_ids), job.payload['task_id'].as_string().in_(task_ids),
         job.payload['generation_id'].as_string().in_(select(models.AutoLbGeneration.id).where(models.AutoLbGeneration.site_id == site.id)),
         job.payload['draft_id'].as_string().in_(select(models.ProjectPageDraft.id).where(models.ProjectPageDraft.site_id == site.id)))
+    from app.network_edit_queue import query as edit_query, KIND as EDIT_KIND
+    from app.redirect_comparison import request_satisfied
+    edits = list(db.scalars(edit_query(site.id).order_by(job.created_at.desc(), job.id.desc())))
+    latest_sources = set()
+    for row in edits:
+        request = row.payload.get('request') or {}
+        if request.get('action') != 'domain_redirect':
+            continue
+        source = request.get('redirect_original_source') or request.get('redirect_source')
+        active = row.status == 'failed' and source not in latest_sources
+        if active and not str(row.error or '').startswith('REDIRECT_TARGET_HTTP:'):
+            active = not request_satisfied(request, site.network_state or {})
+        add('network', row.id, row.status, row.error or (row.result or {}).get('message'), row.updated_at,
+            active=active, code='DOMAIN_REDIRECT', context=f"{request.get('redirect_source', '')} → {request.get('redirect_target', '')}")
+        latest_sources.add(source)
     for id, kind, status, error, at, content_id in db.execute(select(job.id, job.kind, job.status, job.error, job.updated_at,
             job.payload['content_id'].as_string()).where(scope, job.kind.not_in([FIBERY_KIND, REDIRECT_KIND, PLACEHOLDER_KIND]))):
-        resolved = kind in {'generation_retry', 'publication'} and (
-            content_id in archived_items or bool(published.get(content_id) and timestamp(published[content_id]) >= timestamp(at)))
+        if kind == EDIT_KIND and any(str(row.id) == str(id) and (row.payload.get('request') or {}).get('action') == 'domain_redirect' for row in edits):
+            continue
+        resolved = obsolete_path_conflict(error) or (kind in {'generation_retry', 'publication'} and (
+            content_id in archived_items or bool(published.get(content_id) and timestamp(published[content_id]) >= timestamp(at))))
         add('job', id, status, error or f'{kind}: {status}', at,
             active=status == 'failed' and not resolved and kind not in {'auto_lb', 'project_page_ai', 'article_image'}, code=kind.upper())
 

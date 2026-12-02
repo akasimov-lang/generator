@@ -322,3 +322,4 @@
 .redirectComboboxMenu > [data-tone="green"].active { background:#d7efdf; outline:1px solid #58a27f; outline-offset:-1px; }
 @media(max-width:600px) { .redirectTables { grid-auto-columns:minmax(480px,100%); } .redirectPageTables { grid-auto-columns:minmax(680px,100%); } }
 @media(prefers-reduced-motion:reduce) { .redirectSectionSaveStatus.saving svg { animation:none; } }
+.redirectIssueMarker{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border:1px solid currentColor;border-radius:50%;font-weight:800;color:#b43c30;text-decoration:none;vertical-align:middle;margin:4px;line-height:1}.redirectIssueMarker:focus-visible{outline:2px solid #4056d6;outline-offset:3px}

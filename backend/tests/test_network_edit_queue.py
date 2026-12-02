@@ -36,6 +36,34 @@ def test_enqueue_is_local_and_idempotent(env, monkeypatch):
     assert not remote.calls
 
 
+def test_duplicate_redirect_creation_confirms_existing_destination_without_write(env):
+    db, site, remote = env; state = prepare(env)
+    request = queue.Request(request_id=uuid4(), action='domain_redirect', revision=state['revision'],
+                            redirect_source='old.test', redirect_target='main.test', expected={'rows': []})
+    queue.enqueue(db, site, request, 'anton')
+    assert queue.execute_step(db, str(request.request_id))['status'] == 'completed'
+    assert remote.calls == []
+    assert db.get(models.NetworkOperation, str(request.request_id)) is None
+
+
+def test_redirect_removed_elsewhere_already_satisfies_pending_delete(env):
+    db, site, remote = env; prepare(env)
+    ident = add(env, redirect_source='old.test', redirect_original_source='old.test', redirect_delete=True)
+    remote.data['settings']['redirects'] = [row for row in remote.data['settings']['redirects'] if row['url'] != 'old.test']
+    assert queue.execute_step(db, ident)['status'] == 'completed'
+    assert remote.calls == []
+    assert remote.data['settings']['redirects'] == [{'url': 'older.test', 'value': 'main.test'}]
+
+
+def test_rename_is_not_confirmed_while_original_redirect_still_exists(env):
+    db, site, remote = env; prepare(env)
+    original = deepcopy(remote.data['settings']['redirects'])
+    ident = add(env, redirect_source='older.test', redirect_original_source='old.test', redirect_target='main.test')
+    assert queue.execute_step(db, ident)['status'] == 'failed'
+    assert remote.data['settings']['redirects'] == original
+    assert remote.calls == []
+
+
 def test_independent_edits_run_fifo_and_preserve_other_rows(env):
     db, site, remote = env; prepare(env)
     first = add(env, redirect_source='old.test', redirect_original_source='old.test', redirect_target='first.test')
@@ -227,3 +255,15 @@ def test_conflicting_reglue_is_not_treated_as_an_idempotent_reserve_save(env):
     remote.data['settings'].update(canon='next.test')
     assert queue.execute_step(db,ident)['status']=='failed'
     assert not remote.calls
+
+
+def test_repeated_redirect_with_removed_storage_slash_checks_page_without_remote_write(env, monkeypatch):
+    from app import redirect_comparison
+    db,site,remote=env;state=prepare(env)
+    remote.data['settings']['redirects'][0]['value']='main.test/branze'
+    checks=[]
+    monkeypatch.setattr(redirect_comparison,'verify_normalized_target',lambda request,state:checks.append(request['redirect_target']))
+    request=queue.Request(request_id=uuid4(),action='domain_redirect',revision=state['revision'],redirect_source='old.test',redirect_target='main.test/branze/',expected={'rows':[]})
+    queue.enqueue(db,site,request,'anton')
+    assert queue.execute_step(db,str(request.request_id))['status']=='completed'
+    assert checks==['main.test/branze/'] and remote.calls==[]
