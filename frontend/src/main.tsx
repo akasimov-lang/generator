@@ -1,3 +1,6 @@
+import { ProjectNetworkTab } from "./ProjectNetworkTab";
+import { PROJECT_NETWORK_LABEL, PROJECT_NETWORK_PATH, projectNetworkPathname, replaceLegacyNetworkRoute } from "./projectNetworkNavigation";
+import { ProjectShowcaseScope } from "./ProjectShowcaseScope";
 import { ProjectDomainCopyIcon } from "./ProjectDomainCopyIcon";
 import { ProjectStickyNote } from "./ProjectStickyNote";
 import { useProjectNoteIndex } from "./projectNoteIndex";
@@ -624,7 +627,7 @@ type PublicationCampaignQueue = {
 type ThemeMode = "light" | "dark";
 type InputStyle = "balanced" | "classic" | "soft" | "inset" | "underline" | "emerald" | "graphite" | "rounded" | "contrast" | "glass";
 type AppView = "brandBonuses" | "personas" | "weeklyReports" | "reglueJournal" | "autoPilotReport" | "autoPilot" | "autoPilotLogs" | "reglueReserves" | "pagePreview" | "contentPreview" | "pageEditor" | "templateGenerator" | "autoReglueGuide" | "autoReglue" | "published" | "dashboard" | "workspace" | "prompts" | "tasks" | "taskArchive" | "content" | "publications" | "providers" | "sites" | "massActionReport" | "favorites" | "guide" | "settings";
-type WorkspaceTab = "overview" | "topics" | "content" | "publication" | "menu" | "network" | "redirects" | "autoReglue" | "autoLb" | "logs";
+type WorkspaceTab = "overview" | "topics" | "content" | "publication" | "menu" | "network" | "autoReglue" | "autoLb" | "logs";
 
 type WorkspaceAccordionContextValue = {
   storagePrefix: string;
@@ -756,15 +759,14 @@ const WORKSPACE_TAB_PATHS: Record<WorkspaceTab, string> = {
   content: "/project-content",
   publication: "/project-publication",
   menu: "/project-menu",
-  network: "/project-network",
-  redirects: "/project-redirects",
+  network: PROJECT_NETWORK_PATH,
   autoReglue: "/project-auto-reglue",
   autoLb: "/project-auto-lb",
   logs: "/project-logs"
 };
 
 function routeFromPath(pathname: string): AppRoute {
-  const path = pathname.replace(/\/+$/, "") || "/";
+  const path = projectNetworkPathname(pathname).replace(/\/+$/, "") || "/";
   if (path.startsWith("/brand-bonuses/")) return { view: "brandBonuses", workspaceTab: DEFAULT_WORKSPACE_TAB };
   if (path.startsWith("/personas/")) return { view: "personas", workspaceTab: DEFAULT_WORKSPACE_TAB };
   if (path.startsWith("/page-preview/")) return { view: "pagePreview", workspaceTab: DEFAULT_WORKSPACE_TAB };
@@ -801,7 +803,7 @@ function routeFromPath(pathname: string): AppRoute {
 }
 
 function workspaceProjectNameFromPath(pathname: string): string | null {
-  const path = pathname.replace(/\/+$/, "") || "/";
+  const path = projectNetworkPathname(pathname).replace(/\/+$/, "") || "/";
   const routePath = [...Object.values(WORKSPACE_TAB_PATHS), "/project-tasks"].find((candidate) => path.startsWith(`${candidate}/`));
   if (!routePath) return null;
   const encodedName = path.slice(routePath.length + 1).split("/")[0];
@@ -932,7 +934,7 @@ function App() {
   function toggleSidebar(){setSidebarCollapsed(current=>{const next=!current;try{localStorage.setItem("pagepilot-sidebar-collapsed",String(next));}catch{}return next;});}
   const [compactNavigation, setCompactNavigation] = React.useState(() => window.matchMedia("(max-width: 900px)").matches);
   const mobileMenuButton = React.useRef<HTMLButtonElement>(null);
-  const initialRoute = React.useMemo(() => routeFromPath(window.location.pathname), []);
+  const initialRoute = React.useMemo(() => routeFromPath(replaceLegacyNetworkRoute(window.location, window.history)), []);
   const [token, setToken] = React.useState(() => localStorage.getItem("admin_token") || "");
   const activeTokenRef = React.useRef(token);
   activeTokenRef.current = token;
@@ -1328,7 +1330,7 @@ function App() {
     const handlePopState = () => {
       setMobileMenuOpen(false);
       setGlobalSearchQuery("");
-      const nextRoute = routeFromPath(window.location.pathname);
+      const nextRoute = routeFromPath(replaceLegacyNetworkRoute(window.location, window.history));
       setActiveView(nextRoute.view);
       setWorkspaceTab(nextRoute.workspaceTab);
       setRouteVersion((version) => version + 1);
@@ -2179,7 +2181,7 @@ function ProjectWorkspaceView({
   const selectedSite = sites.find((site) => site.id === selectedSiteId) || null;
   const [projectContentStatus, setProjectContentStatus] = React.useState<{ siteId: string; status: ProjectContentStatus | null } | null>(null);
   const updateProjectContentStatus = React.useCallback((siteId: string, status: ProjectContentStatus | null) => setProjectContentStatus({ siteId, status }), []);
-  const generalNetworksOnly = selectedSite?.site_type === "general" || !selectedSite?.site_type && (!selectedSite?.brand || selectedSite.brand.trim().toLowerCase() === "общие ключи");
+  const generalNetworksOnly = !!selectedSite && projectType(selectedSite) === "general";
   const brandNetworks = selectedSite ? sites.filter(item => item.is_active !== false
     && item.project_team?.trim() === "4:19"
     && (item.brand || "Общие ключи").trim().toLocaleLowerCase() === (selectedSite.brand || "Общие ключи").trim().toLocaleLowerCase()).sort((a, b) => {
@@ -2205,7 +2207,7 @@ function ProjectWorkspaceView({
   async function openHomePageEditor() {
     if (!selectedSite || homeEditorLoading) return;
     const { id: siteId, name: projectName } = selectedSite;
-    const labels: Record<WorkspaceTab, string> = { overview: "Обзор", topics: "Генерация", content: "Контент и публикация", publication: "Контент и публикация", menu: "Меню", network: "Сетка", redirects: "Переклей", autoReglue: "Автодействия", autoLb: "АвтоЛБ", logs: "Логи проекта" };
+    const labels: Record<WorkspaceTab, string> = { overview: "Обзор", topics: "Генерация", content: "Контент и публикация", publication: "Контент и публикация", menu: "Меню", network: PROJECT_NETWORK_LABEL, autoReglue: "Автодействия", autoLb: "АвтоЛБ", logs: "Логи проекта" };
     const sourceLabel = labels[activeTab];
     const sourcePath = window.location.pathname;
     const position = { left: window.scrollX, top: window.scrollY };
@@ -2289,7 +2291,7 @@ function ProjectWorkspaceView({
     const requestId = projectLoadRequestRef.current + 1;
     projectLoadRequestRef.current = requestId;
     setWorkspaceError("");
-    if (activeTab === "network" || activeTab === "redirects" || activeTab === "autoReglue" || activeTab === "autoLb") return { success: true, errorCode: "" };
+    if (activeTab === "network" || activeTab === "autoReglue" || activeTab === "autoLb") return { success: true, errorCode: "" };
     const current = () => requestId === projectLoadRequestRef.current && selectedSiteIdRef.current === selectedSiteId;
     const read = async <T,>(path: string, publish: (value: T) => void) => {
       try {
@@ -2790,8 +2792,7 @@ function ProjectWorkspaceView({
             onClick={() => onTabChange("overview", selectedSite?.name)}
           />
           )}
-          <TabButton href={pathForRoute("workspace", "network", selectedSite?.name)} icon={<Database size={16} />} label="Сетка" active={activeTab === "network"} onClick={() => onTabChange("network", selectedSite?.name)} />
-          <TabButton href={pathForRoute("workspace", "redirects", selectedSite?.name)} icon={<CornerDownRight size={16} />} label="Переклей" active={activeTab === "redirects"} onClick={() => onTabChange("redirects", selectedSite?.name)} />
+          <ProjectNetworkTab href={pathForRoute("workspace", "network", selectedSite?.name)} active={activeTab === "network"} onClick={() => onTabChange("network", selectedSite?.name)} />
           {canManageAutomation && selectedSite && <a
             className={`workspaceMenuGeneratorShortcut workspaceAutoReglueShortcut ${activeTab === "autoReglue" ? "isActive" : ""}`}
             href={pathForRoute("workspace", "autoReglue", selectedSite.name)}
@@ -2871,7 +2872,7 @@ function ProjectWorkspaceView({
           {activeTab === "autoLb" && <AutoLbPanel key={`auto-lb:${selectedSite.id}`} siteId={selectedSite.id} api={api} />}
           {activeTab === "logs" && <ProjectLogs key={`logs:${selectedSite.id}`} siteId={selectedSite.id} project={selectedSite.name} api={sourceApi} onBack={() => onTabChange("network", selectedSite.name)} />}
           {canManageAutomation && activeTab === "autoReglue" && <ProjectAutoReglue key={`auto-reglue:${selectedSite.id}`} siteId={selectedSite.id} api={api} />}
-          {activeTab === "network" || activeTab === "redirects" ? <ProjectNetworkPanel key={`network:${selectedSite.id}`} site={selectedSite} networks={brandNetworks} brand={selectedSite.brand || "Общие ключи"} onSelectNetwork={name => onTabChange("network", name)} mode={activeTab} api={api} username={currentUsername} refreshToken={networkRefreshToken} onChanged={refreshProject} /> : null}
+          {activeTab === "network" ? <ProjectNetworkPanel key={`network:${selectedSite.id}`} site={selectedSite} networks={brandNetworks} brand={selectedSite.brand || "Общие ключи"} onSelectNetwork={name => onTabChange("network", name)} mode="network" api={api} username={currentUsername} refreshToken={networkRefreshToken} onChanged={refreshProject} /> : null}
           <WorkspaceTabPane active={activeTab === "topics"} storagePrefix={`${currentUsername}:${selectedSite.id}:topics`}>
             <FastTasksView
               key={selectedSite.id}
@@ -2888,7 +2889,7 @@ function ProjectWorkspaceView({
             />
           </WorkspaceTabPane>
           <WorkspaceTabPane active={activeTab === "content" || activeTab === "publication"} storagePrefix={`${currentUsername}:${selectedSite.id}:content`}>
-            {publicationWorkflowSection === "pages" ? <>{generalNetworksOnly && <ShowcaseBrands key={selectedSite.id} siteId={selectedSite.id} api={api} />}<ProjectPages key={selectedSite.id} siteId={selectedSite.id} api={api} onCount={updatePageCount} /></> : null}
+            {publicationWorkflowSection === "pages" ? <><ProjectShowcaseScope site={selectedSite}><ShowcaseBrands key={selectedSite.id} siteId={selectedSite.id} api={api} /></ProjectShowcaseScope><ProjectPages key={selectedSite.id} siteId={selectedSite.id} api={api} onCount={updatePageCount} /></> : null}
             {publicationWorkflowSection === "campaigns" ? <>
               <FastProjectPublicationPanel key={`${selectedSite.id}:publication-launch`} mode="launch" api={api} site={selectedSite} content={siteContent} sections={sections} campaigns={campaigns} logs={logs} promptTemplates={promptTemplates} onPoll={pollProject} onChanged={refreshProject} />
               <FastProjectPublicationPanel key={`${selectedSite.id}:publication-campaigns`} mode="campaigns" api={api} site={selectedSite} content={siteContent} sections={sections} campaigns={campaigns} logs={logs} promptTemplates={promptTemplates} onPoll={pollProject} onChanged={refreshProject} />
@@ -10923,7 +10924,7 @@ function PublishedPageEditor({ api, onChanged, readOnly = false, actorId }: View
   const sourcePath = new URL(detailReturnPath("/project-content"), window.location.origin).pathname;
   const sourceRoute = routeFromPath(sourcePath);
   const sourceProject = workspaceProjectNameFromPath(sourcePath);
-  const tabLabels: Record<WorkspaceTab, string> = { overview: "Обзор", topics: "Генерация", content: "Контент и публикация", publication: "Контент и публикация", menu: "Меню", network: "Сетка", redirects: "Переклей", autoReglue: "Автодействия", autoLb: "АвтоЛБ", logs: "Логи проекта" };
+  const tabLabels: Record<WorkspaceTab, string> = { overview: "Обзор", topics: "Генерация", content: "Контент и публикация", publication: "Контент и публикация", menu: "Меню", network: PROJECT_NETWORK_LABEL, autoReglue: "Автодействия", autoLb: "АвтоЛБ", logs: "Логи проекта" };
   const back = () => backFromDetail("/project-content");
   const breadcrumbs = [
     ...(sourceProject ? [{ label: sourceProject, onClick: () => { window.history.pushState(null, "", pathForRoute("workspace", "overview", sourceProject)); window.dispatchEvent(new PopStateEvent("popstate")); } }] : []),

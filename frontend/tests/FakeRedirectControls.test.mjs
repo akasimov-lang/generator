@@ -25,9 +25,15 @@ test('compact fake redirect form retains both searchable controls and submit act
 
 test('fake redirect summary shows current path without the removed paragraphs',()=>{
  const html=render();
- assert.match(html,/Текущий путь: \/branze\//);
+ assert.match(html,/Фейковый внутряк: <strong>\/branze\/<\/strong>/);
  assert.doesNotMatch(html,/Выберите направление|Чтобы изменить формат/);
  assert.match(html,/role="switch"[^>]*aria-label="301 со старых фейковых страниц на текущую"[^>]*aria-checked="false"/);
+});
+
+test('fake redirect summary uses this project path and highlights only its value',()=>{
+ const html=render({current:'/other-project/'});
+ assert.match(html,/<p class="muted fakeRedirectCurrent">Фейковый внутряк: <strong>\/other-project\/<\/strong><\/p>/);
+ assert.doesNotMatch(html,/Текущий путь:|the-velocyt|<strong>Фейковый внутряк/);
 });
 
 test('unavailable page redirects disable their editor but keep its controls visible',()=>{

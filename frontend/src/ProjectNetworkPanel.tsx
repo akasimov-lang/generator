@@ -1,3 +1,5 @@
+import { ProjectShowcaseScope } from "./ProjectShowcaseScope";
+import { PROJECT_NETWORK_LABEL } from "./projectNetworkNavigation";
 import {NetworkDomainCopy} from "./NetworkDomainCopy";
 import {FakePathNotice,obsoleteFakePathConflict,type FakePathUse} from './FakePathNotice';
 import {metricForDomain,metricCount,metricTitle,type DomainMetricsMap} from "./domainMetrics";
@@ -70,7 +72,7 @@ type Network = {
 type BrandNetwork = { id: string; name: string; main: string; domainCount: number; geoLabel: string };
 type Props = {
   networks?: BrandNetwork[]; brand?: string; onSelectNetwork?: (name: string) => void;
-  site: { id: string; name: string; reglue_participation?: boolean; added_to_system_at?: string | null; fibery_name?: string | null; cache_language?: string | null; cache_geo?: string | null }; mode: "network" | "redirects"; username: string;
+  site: { id: string; name: string; site_type?: string | null; brand?: string | null; reglue_participation?: boolean; added_to_system_at?: string | null; fibery_name?: string | null; cache_language?: string | null; cache_geo?: string | null }; mode: "network" | "redirects"; username: string;
   api: <T>(path: string, options?: RequestInit) => Promise<T>; onChanged: () => void; refreshToken?: number;
 };
 type NetworkSortColumn = "dr" | "backlinks_all" | "referring_domains_all" | "domain" | "type" | "status" | "main" | "alternate" | "x_default" | "ban" | "added" | "removed";
@@ -619,7 +621,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
         </div>);
   if (new URLSearchParams(window.location.search).get("redirect-schema") === "1") return createPortal(<section className="redirectFullscreen" aria-label={`Схема редиректов · ${site.name}`}>{!data&&<header className="redirectFullscreenHeader"><a className="button secondary compact" href={location.pathname}>Назад</a></header>}{error&&(data?<NetworkSettingsIssue journalHref={journalHref} label="Схема редиректов"/>:<p role="alert">{error}</p>)}{data?<DomainRedirects selectedInnerPath={data.fake_main_current||""} fiberyName={data.fibery_name??site.fibery_name} api={api} draftOwner={username} metrics={data.domain_metrics} excludedDomains={[...ampDomains,data.amp||"",data.prev_amp||""]} schema scope={site.id} domains={data.domains} types={redirectTypes} canon={data.canon} redirects={data.domain_redirects||[]} revision={data.revision} available={!!data.has_domain_redirects} disabled={disabled} queue={editQueue} onSave={async edit=>enqueueEdit("domain_redirect",edit)} onRetargetMain={async()=>false}/>:<p>Загрузка сетки…</p>}</section>, document.body);
   return <section className="dataPanel projectNetworkPanel">
-    <div className="panelHeader networkPanelHeader"><div className="networkPanelHeading"><h2>{mode === "network" ? "Сетка проекта" : "Переклей"}</h2>        {data && mode === "network" && <div className="networkViewSwitch" role="group" aria-label="Вид сетки">
+    <div className="panelHeader networkPanelHeader"><div className="networkPanelHeading"><h2>{PROJECT_NETWORK_LABEL}</h2>        {data && mode === "network" && <div className="networkViewSwitch" role="group" aria-label="Вид сетки">
           <button type="button" aria-pressed={networkView === "main"} onClick={() => setNetworkView("main")}>Основная сетка</button>
           <button type="button" aria-pressed={networkView === "amp"} onClick={() => setNetworkView("amp")}>Ампы</button>
         </div>}
@@ -752,7 +754,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
 
         </div>}
         {mode === "network" && networkView === "main" && <ProjectStructuredData key={site.id} siteId={site.id} api={api} refreshKey={refreshToken} backgroundRefreshKey={`${structuredDataRevision}:${data.revision}`}/>}
-        <ShowcaseHistory siteId={site.id} api={api} refreshKey={refreshToken}/>
+        <ProjectShowcaseScope site={site}><ShowcaseHistory siteId={site.id} api={api} refreshKey={refreshToken}/></ProjectShowcaseScope>
         {(data.operations.some(op => op.action !== "indexing") || !!fakeQueue.items.length || !!fakeQueue.error || !!tableSaveEvents.length) && <div className="networkSection networkOperationHistory"><h3>История операций{fakeQueue.count > 0 ? ` · Фейковые страницы в работе: ${fakeQueue.count}` : ""}</h3>
           {!!tableSaveEvents.length && <details className="networkTableSaveHistory" open><summary>Сохранение таблицы ({tableSaveEvents.length})</summary>
             <ul className="networkOperations">{tableSaveEvents.map(item => <li key={item.id}>
