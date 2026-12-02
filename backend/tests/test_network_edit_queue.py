@@ -267,3 +267,26 @@ def test_repeated_redirect_with_removed_storage_slash_checks_page_without_remote
     queue.enqueue(db,site,request,'anton')
     assert queue.execute_step(db,str(request.request_id))['status']=='completed'
     assert checks==['main.test/branze/'] and remote.calls==[]
+
+
+def test_graph_main_inner_destination_batch_keeps_root_redirect_and_domain_membership(env):
+    db, site, remote = env
+    prepare(env)
+    remote.data['settings']['redirects'].append({'url': 'root-source.test', 'value': 'main.test', 'custom': 'keep'})
+    network.read_network(db, site)
+    before_settings = deepcopy(remote.data['settings'])
+    first = add(env, redirect_source='old.test', redirect_original_source='old.test', redirect_target='main.test/branze/')
+    second = add(env, redirect_source='older.test', redirect_original_source='older.test', redirect_target='main.test/branze/')
+    assert queue.execute_step(db, first)['status'] == 'completed'
+    assert queue.execute_step(db, second)['status'] == 'completed'
+    wanted = [
+        {'url': 'old.test', 'value': 'main.test/branze/'},
+        {'url': 'older.test', 'value': 'main.test/branze/'},
+        {'url': 'root-source.test', 'value': 'main.test', 'custom': 'keep'},
+    ]
+    assert remote.data['settings']['redirects'] == wanted
+    assert {key: value for key, value in remote.data['settings'].items() if key != 'redirects'} == {
+        key: value for key, value in before_settings.items() if key != 'redirects'
+    }
+    assert network.read_network(db, site)['domain_redirects'] == wanted
+    assert len(remote.calls) == 2

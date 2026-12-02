@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {schemeProblems} from '../src/redirectScheme.ts';
 import {graphCardAction,redirectChain,redirectBranch,unattachedGraphDomains,arrangeRedirectGraph,extendedBoardHeight,routeKey} from '../src/redirectGraphLayout.ts';
 const row=(url,value)=>({url,value});
 
@@ -48,3 +49,90 @@ test('a domain already forwarding traffic inspects by body click but connects by
 test('an in-progress connection can choose a newreg that already has an outgoing redirect',()=>{assert.equal(graphCardAction('next.test',[row('next.test','main.test')],'main.test',{connecting:true}),'connect');});
 test('hand zone always inspects the branch and never accidentally connects',()=>{assert.equal(graphCardAction('new.test',[],'main.test',{branch:true,connecting:true}),'branch');});
 test('Main remains inspectable while a free chain endpoint starts a connection',()=>{assert.equal(graphCardAction('main.test',[],'main.test'),'inspect');assert.equal(graphCardAction('www.new.test',[row('drop.test','new.test')],'main.test'),'connect');});
+
+// Main endpoints retain their paths through graph editing and saved board snapshots.
+const targets=await import('../src/redirectGraphLayout.ts');
+test('Main root and saved inner targets render as separate endpoints on one real domain',()=>{
+ const domains=['www.main.test','root-source.test','inner-source.test'];
+ const rows=[row('root-source.test','main.test'),row('inner-source.test','https://www.main.test/branze/')];
+ const before=JSON.stringify(domains),result=targets.redirectGraphNodes(domains,rows,'www.main.test',[]);
+ assert.deepEqual(result.nodes,['www.main.test','root-source.test','inner-source.test','www.main.test/branze/']);
+ assert.equal(result.linked.has('main.test/branze/'),true);assert.equal(JSON.stringify(domains),before);
+ assert.equal(targets.graphPositionKey('https://MAIN.test/','www.main.test'),'main:main.test');
+ assert.equal(targets.graphPositionKey('https://www.MAIN.test/branze/','main.test'),'main:main.test/branze/');
+});
+test('the inner Main endpoint highlights its own incoming branch without the root branch',()=>{
+ const rows=[row('root-source.test','main.test'),row('inner-source.test','www.main.test/branze/'),row('drop.test','inner-source.test')];
+ const inner=redirectBranch('main.test/branze/',rows,'main.test'),root=redirectBranch('main.test',rows,'main.test');
+ assert.deepEqual([...inner.nodes].sort(),['drop.test','inner-source.test','main.test/branze/']);
+ assert.deepEqual([...root.nodes].sort(),['main.test','root-source.test']);
+ assert.equal(inner.reachesMain,true);assert.equal(inner.links.has('root-source.test>main.test'),false);
+});
+test('Main alias positions and sizes survive board JSON round trips without collapsing paths',()=>{
+ const rows=[row('a.test','main.test'),row('b.test','main.test/branze/')];
+ const names=targets.redirectGraphNodes(['main.test','a.test','b.test'],rows,'main.test',['main.test/branze/']).nodes;
+ const layout=arrangeRedirectGraph(names,rows,'main.test',1800,{'main.test/branze/':{width:410,height:150}});
+ const board=JSON.parse(JSON.stringify({positions:layout.positions,placed:['main.test/branze/'],zoom:1,sizes:{'main.test/branze/':{width:410,height:150}}}));
+ assert.notDeepEqual(board.positions['main:main.test'],board.positions['main:main.test/branze/']);
+ assert.equal(board.sizes['main.test/branze/'].width,410);
+ assert.deepEqual(targets.redirectGraphNodes(['main.test','a.test','b.test'],rows,'main.test',board.placed).nodes,names);
+ assert.ok(board.positions['b.test'].y>=board.positions['main:main.test/branze/'].y+150);
+});
+test('editing one Main target keeps other incoming destinations and originals unchanged',()=>{
+ const rows=[{...row('root.test','main.test'),id:'root',original:'root.test',expected:{rows:[row('root.test','main.test')]}},{...row('inner.test','main.test/branze/'),id:'inner',original:'inner.test',expected:{rows:[row('inner.test','main.test/branze/')]}},row('other.test','main.test/other/')];
+ const next=targets.retargetGraphDestination(rows,'main.test','www.main.test/branze/','main.test/brands/');
+ assert.equal(next[0],rows[0]);assert.equal(next[2],rows[2]);assert.equal(next[1].value,'main.test/brands/');
+ assert.equal(next[1].original,'inner.test');assert.equal(next[1].expected,rows[1].expected);assert.equal(rows[1].value,'main.test/branze/');
+});
+test('repeated graph callbacks preserve every incoming edit in the same persisted draft batch',()=>{
+ const baseline=['a.test','b.test','root.test'].map(url=>({...row(url,url==='root.test'?'main.test':'main.test/branze/'),id:url,original:url,expected:{rows:[row(url,url==='root.test'?'main.test':'main.test/branze/')]}}));
+ const desired=targets.retargetGraphDestination(baseline,'main.test','main.test/branze/','main.test/brands/');
+ let draft=baseline;for(let i=0;i<baseline.length;i++)if(desired[i]!==baseline[i])draft=targets.connectGraphDraft(draft,baseline[i].url,desired[i].value,()=>{throw new Error('Existing row must not be duplicated');});
+ const restored=JSON.parse(JSON.stringify(draft));
+ assert.deepEqual(restored.map(r=>r.value),['main.test/brands/','main.test/brands/','main.test']);
+ assert.deepEqual(restored.map(r=>r.expected.rows[0].value),['main.test/branze/','main.test/branze/','main.test']);
+ assert.equal(restored.length,baseline.length);assert.deepEqual(schemeProblems(restored,['main.test','a.test','b.test','root.test'],{},'main.test'),[]);
+});
+test('new graph connections keep the chosen Main path rather than the bare host',()=>{
+ const draft=targets.connectGraphDraft([], 'drop.test','www.main.test/branze/',(url,value)=>({id:'new',url,value,original:'',expected:{rows:[]}}));
+ assert.equal(draft[0].value,'www.main.test/branze/');assert.equal(draft[0].expected.rows.length,0);
+});
+test('new Main targets use the selected project inner path while edited aliases use their own path',()=>{
+ assert.equal(targets.defaultMainTargetPath('main.test','/real-inner/'),'/real-inner/');
+ assert.equal(targets.defaultMainTargetPath('main.test/other/','/real-inner/'),'/other/');
+ assert.equal(targets.defaultMainTargetPath('main.test/other/','/real-inner/',true),'/real-inner/');
+});
+test('target path validation keeps case, filenames and the entered trailing slash',()=>{
+ assert.equal(targets.mainTargetAddress('www.main.test',' /Branze/ '),'www.main.test/Branze/');
+ assert.equal(targets.mainTargetAddress('main.test','/home.html'),'main.test/home.html');
+ assert.equal(targets.mainTargetAddress('main.test','/'),'main.test');
+});
+test('target paths reject external addresses and network paths',()=>{
+ assert.throws(()=>targets.mainTargetPath('https://evil.test/branze/'));
+ assert.throws(()=>targets.mainTargetPath('//evil.test/branze/'));
+});
+test('target paths reject traversal and encoded path normalization',()=>{
+ assert.throws(()=>targets.mainTargetPath('/one/../two/'));
+ assert.throws(()=>targets.mainTargetPath('/one/%2e%2e/two/'));
+ assert.throws(()=>targets.mainTargetPath('/one%2ftwo/'));
+});
+test('target paths reject whitespace, query strings and fragments',()=>{
+ assert.throws(()=>targets.mainTargetPath('/two words/'));
+ assert.throws(()=>targets.mainTargetPath('/branze/?next=other'));
+ assert.throws(()=>targets.mainTargetPath('/branze/#top'));
+});
+test('a placed Main copy adds no domain redirect or network domain',()=>{
+ const domains=['main.test','drop.test'],rows=[];
+ const copied=targets.redirectGraphNodes(domains,rows,'main.test',['main.test/branze/']);
+ assert.deepEqual(copied.nodes,['main.test','main.test/branze/']);
+ assert.deepEqual(rows,[]);assert.deepEqual(domains,['main.test','drop.test']);
+ assert.equal(unattachedGraphDomains(copied.nodes,rows,'main.test').size,0);
+});
+
+test('new Main copies avoid existing endpoint controls and resized source cards',()=>{
+ const size={width:360,height:100};
+ const occupied=[{x:60,y:40,...size},{x:480,y:40,...size},{x:420,y:340,width:700,height:170}];
+ const next=targets.freeGraphTargetPoint({x:460,y:40},size,occupied);
+ assert.deepEqual(next,{x:460,y:164});
+ for(const box of occupied)assert.ok(next.x+size.width<=box.x||box.x+box.width<=next.x||next.y+size.height<=box.y||box.y+box.height<=next.y);
+});

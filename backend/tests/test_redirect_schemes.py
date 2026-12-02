@@ -178,3 +178,28 @@ def test_user_edited_route_is_preserved_if_the_original_was_deleted_elsewhere(en
     db.commit()
     payload=doc('draft');payload['rows'][0]['value']='edited.test'
     assert client.post(path(site),json=payload).json()['rows'][0]['value']=='edited.test'
+
+
+def test_main_root_and_inner_visual_aliases_round_trip_without_changing_live_network(env):
+    db, site, user, client = env
+    before = site.network_state.copy()
+    payload = doc('draft')
+    payload['rows'] = [
+        {'id': 'root', 'url': 'root.test', 'value': 'main.test', 'original': '', 'expected': {'rows': []}},
+        {'id': 'inner', 'url': 'inner.test', 'value': 'main.test/branze/', 'original': '', 'expected': {'rows': []}},
+    ]
+    payload['board']['positions'] = {'main:main.test': {'x': 40, 'y': 80}, 'main:main.test/branze/': {'x': 460, 'y': 80}}
+    payload['board']['sizes'] = {'main.test': {'width': 360, 'height': 100}, 'main.test/branze/': {'width': 420, 'height': 140}}
+    payload['board']['placed'] = ['main.test/branze/']
+    saved = client.post(path(site), json=payload)
+    assert saved.status_code == 200
+    restored = client.get(path(site)).json()['draft']
+    assert restored['board'] == saved.json()['board']
+    assert restored['board']['positions'] == payload['board']['positions']
+    assert restored['board']['placed'] == ['main.test/branze/']
+    assert restored['board']['sizes'] == payload['board']['sizes']
+    assert restored['rows'] == saved.json()['rows']
+    assert restored['rows'][1]['value'] == 'main.test/branze/'
+    db.refresh(site)
+    assert site.network_state == before
+    assert not db.scalars(select(models.NetworkOperation)).all()

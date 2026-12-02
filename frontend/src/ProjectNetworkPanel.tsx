@@ -10,6 +10,7 @@ import { saveMarkupWithRetry } from "./networkMarkupSave";
 import { mergeMarkupDraft, mergeCanonicalDraft, type CanonicalDraft } from "./networkDrafts";
 import { useNetworkEditQueue } from "./useNetworkEditQueue";
 import { NetworkEditStatus } from "./NetworkEditStatus";
+import { NetworkSettingsIssue } from "./NetworkSettingsIssue";
 import { type NetworkEditAction } from "./networkEditQueue";
 import { ShowcaseHistory } from "./AutomaticActions";
 import React from "react";
@@ -97,6 +98,7 @@ export function MassReglueParticipationControl({enabled, saving, saved, error, o
 }
 
 export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refreshToken = 0, networks = [], brand, onSelectNetwork }: Props) {
+  const journalHref = `/project-logs/${encodeURIComponent(site.name)}/`;
   const [redirectPolicyBusy, setRedirectPolicyBusy] = React.useState(true);
   const [structuredDataRevision, setStructuredDataRevision] = React.useState(0);
   const draftKey = `network-alternates:${username}:${site.id}`;
@@ -584,8 +586,10 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
     const saving = pendingMarkupSections.includes(section) || fake?.state === "saving";
     const saved = !edited && savedMarkup[section] === current || fake?.state === "saved";
     const problem = markupErrors[section] || (fake?.state === "error" ? fake.error : "");
-    return <SaveIndicator state={problem || fake?.state === "error" ? "error" : saving ? "saving" : saved ? "saved" : "idle"} error={problem}
-      version={fake?.version || savedMarkup[section] || ""} label={section === "canonical" ? "Каноникл" : section === "alternates" ? "Альтернейты" : "Динамические страницы"} />;
+    const label = section === "canonical" ? "Каноникл" : section === "alternates" ? "Альтернейты" : "Динамические страницы";
+    if (problem || fake?.state === "error") return <NetworkSettingsIssue journalHref={journalHref} label={label}/>;
+    return <SaveIndicator state={saving ? "saving" : saved ? "saved" : "idle"}
+      version={fake?.version || savedMarkup[section] || ""} label={label} />;
   }
   const removeDomains = [...new Set(removeDomainInput.toLowerCase().split(/[\s,;]+/).map(value => value.trim().replace(/\.$/, "")).filter(Boolean))];
   const protectedDomains = [data?.canon, data?.reserve, site.name, data?.amp, ...(data?.amp_domains || [])].filter(Boolean).map(value => value!.replace(/^www\./, ""));
@@ -613,7 +617,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
         </div>}
         {mode !== "network" && <MassReglueParticipationControl enabled={participationEnabled} {...participationStatus} onChange={enabled => void updateParticipation(enabled)} />}
         </div>);
-  if (new URLSearchParams(window.location.search).get("redirect-schema") === "1") return createPortal(<section className="redirectFullscreen" aria-label={`Схема редиректов · ${site.name}`}>{!data&&<header className="redirectFullscreenHeader"><a className="button secondary compact" href={location.pathname}>Назад</a></header>}{error&&<p role="alert">{error}</p>}{data?<DomainRedirects fiberyName={data.fibery_name??site.fibery_name} api={api} draftOwner={username} metrics={data.domain_metrics} excludedDomains={[...ampDomains,data.amp||"",data.prev_amp||""]} schema scope={site.id} domains={data.domains} types={redirectTypes} canon={data.canon} redirects={data.domain_redirects||[]} revision={data.revision} available={!!data.has_domain_redirects} disabled={disabled} queue={editQueue} onSave={async edit=>enqueueEdit("domain_redirect",edit)} onRetargetMain={async()=>false}/>:<p>Загрузка сетки…</p>}</section>, document.body);
+  if (new URLSearchParams(window.location.search).get("redirect-schema") === "1") return createPortal(<section className="redirectFullscreen" aria-label={`Схема редиректов · ${site.name}`}>{!data&&<header className="redirectFullscreenHeader"><a className="button secondary compact" href={location.pathname}>Назад</a></header>}{error&&(data?<NetworkSettingsIssue journalHref={journalHref} label="Схема редиректов"/>:<p role="alert">{error}</p>)}{data?<DomainRedirects selectedInnerPath={data.fake_main_current||""} fiberyName={data.fibery_name??site.fibery_name} api={api} draftOwner={username} metrics={data.domain_metrics} excludedDomains={[...ampDomains,data.amp||"",data.prev_amp||""]} schema scope={site.id} domains={data.domains} types={redirectTypes} canon={data.canon} redirects={data.domain_redirects||[]} revision={data.revision} available={!!data.has_domain_redirects} disabled={disabled} queue={editQueue} onSave={async edit=>enqueueEdit("domain_redirect",edit)} onRetargetMain={async()=>false}/>:<p>Загрузка сетки…</p>}</section>, document.body);
   return <section className="dataPanel projectNetworkPanel">
     <div className="panelHeader networkPanelHeader"><div className="networkPanelHeading"><h2>{mode === "network" ? "Сетка проекта" : "Переклей"}</h2>        {data && mode === "network" && <div className="networkViewSwitch" role="group" aria-label="Вид сетки">
           <button type="button" aria-pressed={networkView === "main"} onClick={() => setNetworkView("main")}>Основная сетка</button>
@@ -630,7 +634,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
       </button>
     </div>
     <div className="dataPanelBody">
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && (data ? <NetworkSettingsIssue journalHref={journalHref} label="Сетка проекта"/> : <p role="alert" className="error">{error}</p>)}
       {!data && <p>{busy ? "Загружаем сетку проекта…" : "Данные сетки недоступны. Повторите загрузку."}</p>}
       {data && <>
         {data.stock_warning&&<p role="alert" className="notice">⚠ {data.stock_warning}</p>}
@@ -661,7 +665,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
               <span className="networkBrandNavigationCount" title="Доменов в сетке">{current ? data.domains.length : peer.domainCount}</span>
             </a></li>; })}</ul>
           </nav>}</NetworkSidebar></div>
-          {networkView === "main" && <><DomainRedirects api={api} draftOwner={username} metrics={data.domain_metrics} excludedDomains={[...ampDomains,data.amp||"",data.prev_amp||""]} domains={data.domains} types={redirectTypes} scope={site.id} key={site.id} canon={data.canon} onRetargetMain={async () => enqueueEdit("domain_redirects_main")} queue={editQueue} redirects={data.domain_redirects || []} revision={data.revision} available={!!data.has_domain_redirects} disabled={disabled} onSave={async edit => enqueueEdit("domain_redirect", edit)} /><PageRedirects scope={site.id} draftOwner={username} key={`pages:${site.id}`} groups={(data.page_redirects||[]).filter(g=>!redirectAmpKeys.has(host(g.domain))).map(g=>({...g,redirects:g.redirects.filter(r=>!redirectAmpKeys.has(host(r.value)))}))} domains={data.domains.filter(d=>!redirectAmpKeys.has(host(d)))} canon={data.canon} revision={data.revision} available={!!data.has_page_redirects} disabled={disabled} queue={editQueue} onSave={async edit => enqueueEdit("page_redirect", edit)}/></>}
+          {networkView === "main" && <><DomainRedirects selectedInnerPath={data.fake_main_current||""} api={api} draftOwner={username} metrics={data.domain_metrics} excludedDomains={[...ampDomains,data.amp||"",data.prev_amp||""]} domains={data.domains} types={redirectTypes} scope={site.id} key={site.id} canon={data.canon} onRetargetMain={async () => enqueueEdit("domain_redirects_main")} queue={editQueue} redirects={data.domain_redirects || []} revision={data.revision} available={!!data.has_domain_redirects} disabled={disabled} onSave={async edit => enqueueEdit("domain_redirect", edit)} /><PageRedirects scope={site.id} draftOwner={username} key={`pages:${site.id}`} groups={(data.page_redirects||[]).filter(g=>!redirectAmpKeys.has(host(g.domain))).map(g=>({...g,redirects:g.redirects.filter(r=>!redirectAmpKeys.has(host(r.value)))}))} domains={data.domains.filter(d=>!redirectAmpKeys.has(host(d)))} canon={data.canon} revision={data.revision} available={!!data.has_page_redirects} disabled={disabled} queue={editQueue} onSave={async edit => enqueueEdit("page_redirect", edit)}/></>}
 
           {networkView === "main" && <div className="networkDomainManagement"><div className="networkSection networkSubdomains">
             <h3>Добавление в сетку</h3>
@@ -698,9 +702,7 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
           <label><span className="networkMarkupHeading">Каноникл главной и фейковых внутренних страниц
             {data.canon && data.fake_main_current && <a className="iconButton" href={`https://${data.canon}/${data.fake_main_current.replace(/^\/+/, "")}`} target="_blank" rel="noopener noreferrer" aria-label="Открыть текущую фейковую страницу на Main в новой вкладке" title="Открыть текущую фейковую страницу на Main в новой вкладке"><ExternalLink size={18} aria-hidden="true" /></a>}
           </span><input type="text" aria-label="Каноникл главной и фейковых внутренних страниц" className="networkMarkup" onKeyDown={saveMarkupOnEnter} onBlur={saveMarkupOnBlur} spellCheck={false} disabled={!data.has_head || !canonicalDraft} value={canonicalDraft?.fake ?? ""} onChange={event => { setMarkupErrors(current => ({...current, canonical: ""})); if (canonicalDraft) setCanonicalDraft({ ...canonicalDraft, fake: event.target.value }); }} placeholder={data.canonicalFakeMainMarkup === undefined ? "Нет сохранённых данных" : "Не задан"} /></label>
-          <p className="muted">Клик вне полей или Enter — сохранить изменения в Webdev.</p>
           {dirty && <div className="networkActions"><button type="button" className="button secondary compact" disabled={!canSaveMarkup} onClick={()=>void mutate("alternates")}>Сохранить разметку</button><button type="button" className="button secondary compact" disabled={disabled} onClick={useSavedMarkup}>Использовать сохранённую разметку</button></div>}
-          {data.fake_main_current && <p className="muted">Текущая фейковая внутренняя страница: {data.fake_main_current}</p>}
         </div>}
         {draft && (mode !== "network" || networkView === "main") && <div className="networkSection" data-markup-editor>
           <div className="networkMarkupHeading"><h3>Альтернейты</h3>
@@ -722,8 +724,8 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
               } catch (err) { setError(errorText(err)); }
             }}>Добавить Alternate</button>
           </div>
-          <label>Альтернейты<textarea aria-label="Альтернейты" className="networkMarkup" onKeyDown={saveMarkupOnEnter} onBlur={saveMarkupOnBlur} rows={8} spellCheck={false} value={draft.markup} disabled={!data.has_head} onChange={(event) => { setMarkupErrors(current => ({...current, alternates: ""})); setDraft({ ...draft, markup: event.target.value }); }} placeholder={'<link rel="alternate" hreflang="x-default" href="https://example.com/" />'} /></label>
-          <p className="muted">Клик вне полей или Enter — сохранить. Shift+Enter — новая строка.</p>
+          <div className="networkFieldWithCaption"><label>Альтернейты<textarea aria-label="Альтернейты" aria-describedby="alternates-save-hint" className="networkMarkup" onKeyDown={saveMarkupOnEnter} onBlur={saveMarkupOnBlur} rows={8} spellCheck={false} value={draft.markup} disabled={!data.has_head} onChange={(event) => { setMarkupErrors(current => ({...current, alternates: ""})); setDraft({ ...draft, markup: event.target.value }); }} placeholder={'<link rel="alternate" hreflang="x-default" href="https://example.com/" />'} /></label>
+          <small id="alternates-save-hint" className="muted networkFieldCaption">Клик вне полей или Enter — сохранить. Shift+Enter — новая строка.</small></div>
           {!data.has_head && <p>Настройки head не получены. Редактирование недоступно.</p>}
           {conflict && <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => { setDraft({ markup: data.alternateMarkup, enabled: data.enableAlternates, originalMarkup: data.alternateMarkup, originalEnabled: data.enableAlternates }); setCanonicalDraft({ standard: data.canonicalDefaultMarkup ?? "", fake: data.canonicalFakeMainMarkup ?? "", originalStandard: data.canonicalDefaultMarkup ?? "", originalFake: data.canonicalFakeMainMarkup ?? "" }); }}>Загрузить актуальную разметку</button>}
         </div>}
@@ -732,11 +734,11 @@ export function ProjectNetworkPanel({ site, mode, username, api, onChanged, refr
               title={data.fake_main_enabled ? "Выключить динамические страницы" : "Включить динамические страницы"} disabled={disabled}
               onClick={() => void mutate("select_fake_main", undefined, draft, { enable_dynamic_routes: !data.fake_main_enabled })}><span aria-hidden="true" /></button>
             {markupStatus("dynamic")}
-          </div>} paths={data.fake_main_paths||[]} current={data.fake_main_current||""} canon={data.canon} enabled={!!data.fake_main_settings?.redirectFakeMainsToCurrent} disabled={disabled} available={!!data.has_page_redirects} groups={data.page_redirects||[]} onToggle={enabled=>mutate("select_fake_main",undefined,draft,{redirect_fake_mains:enabled})} onSave={async edit=>enqueueEdit("page_redirect",edit)}/>
-          <div className="networkFakeForms"><div>
+          </div>} paths={data.fake_main_paths||[]} current={data.fake_main_current||""} canon={data.canon} enabled={!!data.fake_main_settings?.redirectFakeMainsToCurrent} disabled={disabled} available={!!data.has_page_redirects} groups={data.page_redirects||[]} journalHref={journalHref} onError={message=>projectNotice({siteId:site.id,key:"fake-redirect-form",code:"FAKE_REDIRECT_FORM",message,severity:"error",active:true,persist:true})} onResolved={()=>projectNotice({siteId:site.id,key:"fake-redirect-form",code:"FAKE_REDIRECT_FORM",message:"Форма редиректов отправлена без ошибок. Статус сохранения — в истории операций.",severity:"error",active:false,persist:true})} onToggle={enabled=>mutate("select_fake_main",undefined,draft,{redirect_fake_mains:enabled})} onSave={async edit=>enqueueEdit("page_redirect",edit)}/>
+          <div className="networkFakeForms"><div className="networkFieldWithCaption">
             <label className="networkFakePath">Путь фейковой главной<input aria-label="Путь фейковой главной" aria-describedby="fake-main-save-hint" value={fakeMainInput} onChange={e => setFakeMainInput(e.target.value)} onKeyDown={saveFakeMainOnEnter} onBlur={event => saveFakeMain(event.currentTarget.value)} placeholder="/events, /events/ или /index.php" /></label>
+            <small id="fake-main-save-hint" className="muted networkFieldCaption">Клик вне поля или Enter — создать и назначить.</small>
             <FakePathNotice path={normalizedFakePath(fakeMainInput)} uses={data.fake_path_duplicates}/>
-            <small id="fake-main-save-hint" className="muted">Клик вне поля или Enter — создать и назначить.</small>
           </div></div>
           {!!data.fake_main_paths?.length ? <div className="networkFakeColumns">{Array.from({length: Math.ceil(data.fake_main_paths.length / 3)}, (_, column) => <ul className="networkFakePages" key={column}>{data.fake_main_paths!.slice(column * 3, column * 3 + 3).map(path => {
             const current = path === data.fake_main_current;

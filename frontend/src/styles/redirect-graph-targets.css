@@ -1,0 +1,16 @@
+/* Main paths are independent destinations on the same real network domain. */
+.redirectGraph .redirectNode.mainNode .redirectNodeHandle { padding-right:34px; box-sizing:border-box; }
+.redirectNode.mainNode .redirectMainTargetPath { display:block; width:100%; min-width:0; max-height:30px; overflow:hidden; overflow-wrap:anywhere; color:#762b36; font:650 11px/14px ui-monospace,monospace; text-shadow:0 1px #fff9; }
+.redirectNode .redirectMainActions { position:absolute; top:5px; right:22px; display:flex; gap:3px; z-index:5; }
+.redirectMainActions > button { display:inline-flex; align-items:center; justify-content:center; height:21px; min-width:23px; padding:0 4px; border:1px solid #aa425270; border-radius:5px; background:#fff3eecf; color:#8d2e40; cursor:pointer; font:750 10px/1 system-ui; }
+.redirectMainActions > button svg { position:static; }
+.redirectMainActions > button:hover { background:#fff; }
+.redirectMainActions > button:focus-visible { outline:2px solid #8d2e40; outline-offset:2px; }
+.redirectMainActions > button:disabled { opacity:.5; cursor:default; }
+.redirectNode.mainNode .redirectUnplace { right:22px; top:auto; bottom:5px; z-index:5; }
+.redirectNode .redirectMainPathEditor { position:absolute; top:calc(100% + 12px); left:0; z-index:30; width:340px; max-width:calc(100vw - 80px); box-sizing:border-box; display:grid; gap:8px; padding:12px; border:1px solid #b6c3d9; border-radius:10px; background:#fff; box-shadow:0 8px 26px #243b6440; color:#24314b; text-align:left; cursor:default; touch-action:auto; user-select:text; }
+.redirectMainPathEditor label { display:grid; gap:5px; font-size:12px; font-weight:650; }
+.redirectMainPathEditor input { width:100%; box-sizing:border-box; min-width:0; min-height:32px; padding:6px 8px; font:13px/18px ui-monospace,monospace; }
+.redirectMainPathEditor p { margin:0; color:#687891; font-size:11px; line-height:15px; }
+.redirectMainPathEditor .redirectMainPathError { color:#b42318; }
+.redirectMainPathEditor > div { display:flex; flex-wrap:wrap; gap:6px; }

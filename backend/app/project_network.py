@@ -315,10 +315,19 @@ def observe(db, site, project):
 def operation_history(db, site):
     active = ('pending', 'unknown', 'queued', 'running', 'waiting', 'index_queued', 'index_submitting', 'index_unknown')
     query = select(models.NetworkOperation).where(models.NetworkOperation.site_id == site.id)
-    operations = [
-        *db.scalars(query.where(models.NetworkOperation.status.in_(active)).order_by(models.NetworkOperation.created_at.desc())).all(),
-        *db.scalars(query.where(models.NetworkOperation.status.not_in(active)).order_by(models.NetworkOperation.created_at.desc()).limit(20)).all(),
-    ]
+    pending = db.scalars(query.where(models.NetworkOperation.status.in_(active)).order_by(models.NetworkOperation.created_at.desc())).all()
+    recent = db.scalars(query.where(models.NetworkOperation.status.not_in(active)).order_by(models.NetworkOperation.created_at.desc()).limit(20)).all()
+    # The fake-page queue keeps its failed receipts independently. Keep the last
+    # confirmed correction for each fake-settings action even after unrelated
+    # edits age it out of the recent window, so the current UI does not revive an
+    # already resolved failure. The original failed receipt stays unchanged.
+    retained = {operation.id: operation for operation in recent}
+    for action in ("create_fake_main", "select_fake_main", "alternates"):
+        confirmation = db.scalar(query.where(models.NetworkOperation.action == action,
+            models.NetworkOperation.status == "confirmed").order_by(models.NetworkOperation.created_at.desc()).limit(1))
+        if confirmation is not None:
+            retained.setdefault(confirmation.id, confirmation)
+    operations = [*pending, *sorted(retained.values(), key=lambda operation: operation.created_at, reverse=True)]
     return [{"id": op.id, "action": op.action, "status": op.status, "message": op.message,
                         "field_change": op.request_payload.get("field_change") if op.action in {"gsc", "title"} else None,
                         "initiator": op.initiator, "created_at": op.created_at,

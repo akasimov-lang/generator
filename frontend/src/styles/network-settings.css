@@ -1,0 +1,37 @@
+.networkSettingsIssue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: #b43c30;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  text-decoration: none;
+  vertical-align: middle;
+}
+.networkSettingsIssue:focus-visible { outline: 2px solid #4056d6; outline-offset: 3px; }
+.fakeRedirectControls .fakeRedirectEditor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.fakeRedirectControls .fakeRedirectEditor .tg-combobox { flex: 0 1 220px; width: 220px; max-width: 100%; }
+.fakeRedirectControls .fakeRedirectEditor > .button { flex: 0 0 auto; }
+.fakeRedirectControls .fakeRedirectCurrent { margin: 0 0 8px; }
+.projectNetworkPanel .networkFieldWithCaption { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+.projectNetworkPanel .networkFieldWithCaption > label { margin-bottom: 0; }
+.projectNetworkPanel .networkFieldCaption { display: block; margin: 3px 0 0; font-size: 10px; line-height: 1.3; font-weight: 400; }
+.projectNetworkPanel .networkFieldWithCaption:has(textarea) { width: 100%; }
+.projectNetworkPanel .networkFieldWithCaption:has(textarea) > label { width: 100%; }
+@media (max-width: 600px) {
+  .fakeRedirectControls .fakeRedirectEditor { width: 100%; flex-direction: column; align-items: stretch; }
+  .fakeRedirectControls .fakeRedirectEditor .tg-combobox { flex: 0 0 auto; width: 100%; }
+}

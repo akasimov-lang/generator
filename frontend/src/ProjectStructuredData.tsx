@@ -14,7 +14,6 @@ export async function readStructuredData(api: Api, siteId: string): Promise<Stru
 }
 
 export function StructuredDataView({data,loading=false,error="",actions}:{data:StructuredData|null;loading?:boolean;error?:string;actions?:React.ReactNode}) {
- const verified=data?.verified_at?new Date(data.verified_at):null;
  return <section className="networkSection projectStructuredData" aria-label="Микроразметка проекта">
   <div className="networkMarkupHeading"><h3><Code2 size={18}/>Микроразметка</h3>
    {actions}
@@ -22,7 +21,6 @@ export function StructuredDataView({data,loading=false,error="",actions}:{data:S
   </div>
   {loading?<p role="status" className="muted">Загружаем микроразметку…</p>:error?<p role="alert">Не удалось получить микроразметку. {error}</p>:data?<>
    {data.markup.trim()?<pre tabIndex={0} aria-label="Код микроразметки"><code>{data.markup}</code></pre>:<p className="muted">{data.enabled?"Микроразметка включена, но Webdev не вернул её код.":"Код микроразметки не задан."}</p>}
-   <small className="muted">Источник: Webdev{verified&&Number.isFinite(verified.getTime())?` · Проверено: ${verified.toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК`:""}</small>
   </>:<p className="muted">Состояние микроразметки ещё не получено.</p>}
  </section>;
 }

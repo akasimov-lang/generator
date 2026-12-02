@@ -29,3 +29,43 @@ test('new active edit supersedes a historical failure and then confirms success'
  assert.equal(fakeSaveFeedback([failed,current],snapshot).state,'saving');
  assert.equal(fakeSaveFeedback([failed,{...current,status:'completed'}],snapshot).state,'saved');
 });
+
+const collision={...failed,path:'/branze/',message:'По этому пути уже есть обычная страница. Выберите другой путь.'};
+const disabledRealPage={fake_main_enabled:false,fake_main_current:'/branze/',fake_main_paths:['/branze/'],operations:[{action:'select_fake_main',status:'confirmed',created_at:'2026-11-12T12:40:00Z'}]};
+
+test('confirmed switch to disabled dynamic routes retires the old create collision for the real current page',()=>{
+ const history=structuredClone([collision]);
+ assert.equal(fakeSaveFeedback(history,disabledRealPage).state,'idle');
+ assert.deepEqual(history,[collision]);
+});
+
+test('a fresh real-page collision remains an error until a later fake-settings change confirms',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,operations:[]}).state,'error');
+});
+
+test('ordinary-page protection remains an error while dynamic routes are enabled',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,fake_main_enabled:true,operations:[]}).state,'error');
+});
+
+test('disabling fake mode does not discard a real server failure',()=>{
+ const serverFailure={...collision,message:'Webdev вернул HTTP 500'};
+ const feedback=fakeSaveFeedback([serverFailure],disabledRealPage);
+ assert.equal(feedback.state,'error');
+ assert.equal(feedback.error,serverFailure.message);
+});
+
+test('a later alternate save does not retire an unresolved ordinary-page collision',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,operations:[{action:'alternates',status:'confirmed',created_at:'2026-11-12T12:40:00Z'}]}).state,'error');
+});
+
+test('disabling a different selected path does not retire the rejected create',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,fake_main_current:'/different/'}).state,'error');
+});
+
+test('a settings confirmation older than the failed create does not retire it',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,operations:[{action:'select_fake_main',status:'confirmed',created_at:'2026-11-12T12:30:00Z'}]}).state,'error');
+});
+
+test('unknown fake mode does not retire a real-page collision',()=>{
+ assert.equal(fakeSaveFeedback([collision],{...disabledRealPage,fake_main_enabled:undefined}).state,'error');
+});
